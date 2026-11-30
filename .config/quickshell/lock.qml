@@ -148,11 +148,28 @@ Scope {
         easing.type: Easing.OutCubic
     }
 
+    // A lock surface can only be created on a real output; never engage
+    // before the compositor has at least one valid screen (CachyOS race).
+    function hasRealScreen() {
+        const screens = Quickshell.screens
+        return screens !== null && screens !== undefined && screens.length > 0
+    }
+
     // engage the session lock once the veil has covered the screen
     Timer {
         id: engageTimer
         interval: 220
-        onTriggered: if (!root.dryRun) lock.locked = true
+        // wait for a valid screen instead of aborting lock surface creation;
+        // retry (not exit) if the surface can't be created yet.
+        onTriggered: {
+            if (root.dryRun)
+                return
+            if (!root.hasRealScreen()) {
+                engageTimer.restart()
+                return
+            }
+            lock.locked = true
+        }
     }
 
     // ── entrance: clock blooms in, then date, then pill ──
@@ -359,7 +376,6 @@ Scope {
         WlSessionLockSurface {
             id: lockSurface
             color: "transparent"
-            BackgroundEffect.blurRegion: Region { item: lockSurface.contentItem }
             Loader {
                 anchors.fill: parent
                 sourceComponent: lockUi
