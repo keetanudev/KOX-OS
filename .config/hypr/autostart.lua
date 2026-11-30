@@ -1,19 +1,36 @@
--- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
+-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 -- KOX OS — Autostart                         --
 -- Runs once per Hyprland session             --
--- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
+-- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 
 hl.on("hyprland.start", function()
+    -- Resolve KOX's own one-shot launchers by absolute path. A cold TTY boot
+    -- can reach this hook before ~/.local/bin is on PATH (the installer adds
+    -- it to ~/.bash_profile, but the session must not depend on that order).
+    local home = os.getenv("HOME") or ""
+    local function kox(name)
+        if home == "" then
+            return name
+        end
+        return home .. "/.local/bin/" .. name
+    end
+
     -- Status bar FIRST: a barless boot is the most visible defect a
-    -- session can have, and the bar needs nothing but the Wayland socket.
-    -- The guard is spawn-first with instant bounded respawn (its own
-    -- milestone log lands in /tmp/kox-waybar.log) and re-derives its
-    -- env; kox-scale apply below handles a bar that is already running.
-    hl.exec_cmd("kox-waybar-autostart")
+    -- session can have. kox-waybar-autostart waits for the Wayland socket
+    -- (100 ms poll, max ~5 s), resolves the waybar binary to an absolute
+    -- path, and is spawn-first with instant bounded respawn (its milestone
+    -- log lands in /tmp/kox-waybar.log). kox-scale apply below handles a
+    -- bar that is already running.
+    hl.exec_cmd(kox("kox-waybar-autostart"))
 
     -- Publish session env to D-Bus activation and, on systemd hosts, to the
     -- user manager (OpenRC has no systemd import; the wrapper detects it).
-    hl.exec_cmd("kox-session-env")
+    -- This is the only place the portal/bus environment is published and it
+    -- is spawned before mako and kox-panel-autostart, so every D-Bus consumer
+    -- started below sees the session. On Arch this is
+    -- `dbus-update-activation-environment --systemd --all`; on OpenRC the
+    -- plain `--all` form.
+    hl.exec_cmd(kox("kox-session-env"))
 
     -- UI scale: re-apply the stored state once per session. Consumer
     -- configs persist on disk, so on a normal boot this is a byte-level
@@ -21,31 +38,33 @@ hl.on("hyprland.start", function()
     -- edits) self-heals at every boot instead of showing as a stale UI.
     -- KOX_SCALE_BOOT=1 tags the run so its verdict is written to the
     -- per-boot log ($XDG_RUNTIME_DIR/kox-scale-boot.log).
-    hl.exec_cmd("KOX_SCALE_BOOT=1 kox-scale apply")
+    hl.exec_cmd("KOX_SCALE_BOOT=1 " .. kox("kox-scale") .. " apply")
 
     -- Bluetooth widget daemon: polls BT state, writes one JSON state file
     -- and signals waybar so both BT widgets re-render in lockstep (keeps
     -- the clock notch perfectly still across connect/disconnect).
-    hl.exec_cmd("kox-bt-watcher")
+    hl.exec_cmd(kox("kox-bt-watcher"))
 
     -- Audio: pipewire-pulse (PulseAudio compatibility socket). Under OpenRC
     -- pipewire + wireplumber are user services; under systemd the packaged
     -- sockets are started here when needed. The wrapper is idempotent and
     -- waits for the pipewire core socket before falling back.
-    hl.exec_cmd("kox-pulse-autostart")
+    hl.exec_cmd(kox("kox-pulse-autostart"))
 
     -- Panel daemon: bar-anchored dropdowns for wifi / bluetooth / battery
     -- (the wrapper waits for the Wayland socket, then execs kox-panel --daemon)
-    hl.exec_cmd("kox-panel-autostart")
+    hl.exec_cmd(kox("kox-panel-autostart"))
 
     -- Volume OSD: minimal thin white bar just below the bar on every
     -- default-sink change (knob, cachy-vol keys, panel slider). Event-driven
     -- via one pactl subscribe stream, frame-synced ease, hides ~1.6s after
     -- the last change.
-    hl.exec_cmd("kox-osd")
+    hl.exec_cmd(kox("kox-osd"))
 
-    -- Notification daemon
-    hl.exec_cmd("mako")
+    -- Notification daemon: socket-gated wrapper (same cold-boot reason as
+    -- the bar). It waits for the Wayland socket, resolves mako to an absolute
+    -- path, and refuses to start a second instance.
+    hl.exec_cmd(kox("kox-mako-autostart"))
 
     -- Removable drives: automount, no tray, no notifications
     hl.exec_cmd("udiskie --automount --no-notify --no-tray")

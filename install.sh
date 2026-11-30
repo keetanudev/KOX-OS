@@ -644,6 +644,23 @@ install_packages() {
     else
         ok "Core applications verified: kitty nautilus firefox fuzzel waybar hyprland quickshell"
     fi
+
+    # These three are session-critical: dbus owns the bus, and the portals are
+    # how Hyprland hands apps their Wayland/GTK environment. Without them a
+    # fresh install boots to a black screen or apps launch without a display.
+    # They are in PACKAGES_COMMON; verify them explicitly so a split repository
+    # or a renamed package cannot leave a silently broken session.
+    local pkgs_missing=()
+    for required in dbus xdg-desktop-portal xdg-desktop-portal-gtk; do
+        if ! pacman -Q "$required" >/dev/null 2>&1; then
+            pkgs_missing+=("$required")
+        fi
+    done
+    if (( ${#pkgs_missing[@]} > 0 )); then
+        warn "Critical session package(s) missing: ${pkgs_missing[*]}. Hyprland portals or app launch may fail."
+    else
+        ok "Critical session packages verified: dbus xdg-desktop-portal xdg-desktop-portal-gtk"
+    fi
 }
 
 backup_existing_configs() {
@@ -1045,27 +1062,83 @@ ensure_path_block() {
     ok "Added ~/.local/bin to PATH in ~/.bash_profile."
 }
 
+# Rewrite a marker-delimited block in place. Keeps everything outside the
+# markers untouched, preserves the file mode, and renames the replacement over
+# the original so a login shell never observes a truncated profile.
+rewrite_marked_block() {
+    local file="$1" begin="$2" end="$3" emitter="$4"
+    local tmp block
+
+    tmp="$(mktemp -- "${file}.kox.XXXXXX")" || return 1
+    block="$(mktemp -- "${TMPDIR:-/tmp}/kox-block.XXXXXX")" || {
+        rm -f -- "$tmp"
+        return 1
+    }
+
+    if ! "$emitter" >"$block"; then
+        rm -f -- "$tmp" "$block"
+        return 1
+    fi
+
+    if ! awk -v begin="$begin" -v end="$end" -v block="$block" '
+        BEGIN {
+            while ((getline line < block) > 0) body = body line "\n"
+            close(block)
+            sub(/^\n+/, "", body)
+        }
+        $0 == begin { printf "%s", body; skip = 1; next }
+        skip && $0 == end { skip = 0; next }
+        !skip { print }
+    ' "$file" >"$tmp"; then
+        rm -f -- "$tmp" "$block"
+        return 1
+    fi
+
+    chmod --reference="$file" -- "$tmp" 2>/dev/null || true
+    mv -f -- "$tmp" "$file"
+    rm -f -- "$block"
+}
+
+# Pre-marker installs (and the repo's original ~/.bash_profile) wrote the
+# autologin block without begin/end markers and without any session env. Remove
+# that known block so the managed v2 block can take its place; leaving both
+# would let the old `exec` fire before the new exports run.
+strip_legacy_autologin_block() {
+    local file="$1" tmp
+
+    tmp="$(mktemp -- "${file}.kox.XXXXXX")" || return 1
+    if ! awk '
+        $0 == "# KOX OS - start the Wayland session automatically at login." { skip = 1; next }
+        skip && $0 == "fi" { skip = 0; next }
+        !skip { print }
+    ' "$file" >"$tmp"; then
+        rm -f -- "$tmp"
+        return 1
+    fi
+
+    chmod --reference="$file" -- "$tmp" 2>/dev/null || true
+    mv -f -- "$tmp" "$file"
+}
+
 ensure_autologin_block() {
-    if grep -qF "$AUTOLOGIN_BEGIN" "$PROFILE_FILE" ||
-        grep -qF "KOX OS - start the Wayland session automatically at login." "$PROFILE_FILE"; then
-        # Older installs appended the block with a legacy `exec Hyprland`
-        # (pre-watchdog): upgrade it in place so the next boot goes through
-        # the watchdog launcher, matching the current block.
-        local legacy_word cond_word new_word
-        legacy_word=$(grep -m1 -oE "exec [A-Za-z-]+$" "$PROFILE_FILE" | sed -e 's/^exec //' || true)
-        cond_word=$(grep -m1 -oE "command -v [A-Za-z-]+" "$PROFILE_FILE" | sed -e 's/^command -v //' || true)
-        new_word=$(ls /usr/bin 2>/dev/null | grep -iE "^start-hyp" | head -n 1 || true)
-        if [[ -n "$legacy_word" && -n "$new_word" && "$legacy_word" != "$new_word" ]]; then
-            info "Updating legacy autologin block: ${legacy_word} -> ${new_word} ..."
-            sed -i -e "s/exec ${legacy_word}$/exec ${new_word}/" "$PROFILE_FILE"
-            if [[ -n "$cond_word" ]]; then
-                sed -i -e "s/command -v ${cond_word} /command -v ${new_word} /" "$PROFILE_FILE"
-            fi
-            ok "Autologin block updated."
-        else
-            info "Hyprland autologin block already present; leaving it untouched."
-        fi
+    local legacy_marker="KOX OS - start the Wayland session automatically at login."
+
+    if grep -qF "$AUTOLOGIN_BEGIN" "$PROFILE_FILE"; then
+        # Always refresh the managed block. This is how an existing install
+        # gains the fresh-install fixes (XDG_RUNTIME_DIR, session type,
+        # Wayland Firefox, PATH) instead of being left on the old v1 block.
+        info "Refreshing the managed Hyprland autologin block ..."
+        rewrite_marked_block "$PROFILE_FILE" "$AUTOLOGIN_BEGIN" "$AUTOLOGIN_END" \
+            emit_autologin_block ||
+            die "Could not refresh the autologin block in $PROFILE_FILE."
+        ok "Autologin block refreshed (session environment + PATH)."
         return 0
+    fi
+
+    if grep -qF "$legacy_marker" "$PROFILE_FILE"; then
+        info "Replacing the legacy autologin block ..."
+        strip_legacy_autologin_block "$PROFILE_FILE" ||
+            die "Could not remove the legacy autologin block from $PROFILE_FILE."
     fi
 
     emit_autologin_block >>"$PROFILE_FILE"
@@ -1081,6 +1154,10 @@ emit_autologin_block() {
 # terminal emulators and SSH can never trigger this), no Wayland/X display
 # is already set, Hyprland is installed, and KOX_NO_SESSION is unset
 # (export KOX_NO_SESSION=1 for a plain console login on tty1).
+# A fresh TTY login carries almost no session environment. Export it before
+# the compositor starts, or portals, D-Bus activation and Firefox come up
+# without a runtime directory or a Wayland session type (black screen /
+# apps that never appear).
 # exec replaces the login shell: quitting Hyprland drops back to the TTY
 # login prompt, and tty2..6 always remain plain consoles.
 if [[ "$(tty)" == "/dev/tty1" ]] \
@@ -1088,6 +1165,36 @@ if [[ "$(tty)" == "/dev/tty1" ]] \
    && [[ -z "$KOX_NO_SESSION" ]] \
    && command -v start-hyprland >/dev/null 2>&1
 then
+    # KOX user scripts (kox-waybar-autostart, kox-session-env, kox-scale, ...)
+    # must be reachable before the session starts, not only in interactive
+    # shells. This is deliberately inside the guarded block and before exec.
+    case ":$PATH:" in
+        *":$HOME/.local/bin:"*) ;;
+        *) export PATH="$HOME/.local/bin:$PATH" ;;
+    esac
+
+    # elogind/logind normally creates the runtime directory at login. Export
+    # the conventional path if the session manager did not provide one; a
+    # missing directory is then reported by Hyprland rather than silently
+    # leaving clients without XDG_RUNTIME_DIR.
+    if [[ -z "${XDG_RUNTIME_DIR:-}" ]]; then
+        export XDG_RUNTIME_DIR="/run/user/$(id -u)"
+    fi
+
+    export XDG_SESSION_TYPE=wayland
+    export XDG_SESSION_DESKTOP=Hyprland
+    export XDG_CURRENT_DESKTOP=Hyprland
+    export MOZ_ENABLE_WAYLAND=1
+
+    # Some TTY logins (notably OpenRC/elogind) do not export the session bus
+    # address. Point D-Bus clients at the standard user bus socket when it is
+    # present; never invent an address that does not exist.
+    if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" \
+       && -n "${XDG_RUNTIME_DIR:-}" \
+       && -S "$XDG_RUNTIME_DIR/bus" ]]; then
+        export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
+    fi
+
     # KOX OS: launch via the proper watchdog launcher (no boot warning).
     exec start-hyprland
 fi
@@ -1104,12 +1211,25 @@ configure_zsh_autologin() {
     [[ "$login_shell" == "zsh" ]] || return 0
 
     local zp="$TARGET_HOME/.zprofile"
-    if [[ -f "$zp" ]] && grep -qF "$AUTOLOGIN_BEGIN" "$zp"; then
+    local legacy_marker="KOX OS - start the Wayland session automatically at login."
+
+    if [[ ! -f "$zp" ]]; then
+        printf '%s\n' '# KOX OS - zprofile written by install.sh.' >"$zp"
+    fi
+
+    if grep -qF "$AUTOLOGIN_BEGIN" "$zp"; then
+        rewrite_marked_block "$zp" "$AUTOLOGIN_BEGIN" "$AUTOLOGIN_END" \
+            emit_autologin_block ||
+            die "Could not refresh the autologin block in $zp."
+        ok "Autologin block refreshed in ~/.zprofile."
         return 0
     fi
-    if [[ ! -f "$zp" ]]; then
-        printf '%s\n' '# KOX OS - zprofile written by install.sh.' > "$zp"
+
+    if grep -qF "$legacy_marker" "$zp"; then
+        strip_legacy_autologin_block "$zp" ||
+            die "Could not remove the legacy autologin block from $zp."
     fi
+
     emit_autologin_block >>"$zp"
     ok "Added guarded TTY1 Hyprland autologin to ~/.zprofile (login shell is zsh)."
 }
@@ -1318,6 +1438,48 @@ install_system_files() {
     fi
 }
 
+verify_critical_services() {
+    step "Checking critical services"
+
+    printf 'Checking critical services...\n'
+
+    local unhealthy=0
+
+    if [[ "$INIT_SYSTEM" == systemd ]]; then
+        if (( SYSTEMD_RUNNING )); then
+            if systemctl is-active --quiet dbus 2>/dev/null; then
+                ok "dbus is active."
+            else
+                warn "dbus is NOT active (systemctl is-active dbus). Portals and app launch will fail."
+                unhealthy=1
+            fi
+        else
+            info "Offline install: dbus starts with the next boot."
+        fi
+    else
+        if rc-service dbus status >/dev/null 2>&1; then
+            ok "dbus is running."
+        else
+            warn "dbus is NOT running (rc-service dbus status). Portals and app launch will fail."
+            unhealthy=1
+        fi
+    fi
+
+    # A missing portal binary is the other half of the black-screen failure
+    # mode: the bus can be up while no portal service answers activation.
+    if command -v xdg-desktop-portal >/dev/null 2>&1; then
+        ok "xdg-desktop-portal is installed."
+    else
+        warn "xdg-desktop-portal is missing; GTK/portal apps may not launch."
+        unhealthy=1
+    fi
+
+    if ((unhealthy == 0)); then
+        ok "Critical services look healthy."
+    fi
+    return 0
+}
+
 print_final() {
     printf '\n  %s%s━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n' "$PINK" "$BOLD" "$RESET"
     printf '  %s%s  KOX OS  ·  INSTALLED%s\n' "$PINK" "$BOLD" "$RESET"
@@ -1360,6 +1522,7 @@ main() {
     setup_services
     setup_groups
     install_system_files
+    verify_critical_services
     verify_deploy
     print_final
 }

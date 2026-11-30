@@ -1,0 +1,61 @@
+#!/usr/bin/env bash
+# kox-mako-autostart: one-shot, socket-gated start for the notification daemon.
+#
+# Same shape and reason as kox-waybar-autostart / kox-panel-autostart: the
+# Hyprland start hook can fire before the Wayland socket is visible on a cold
+# boot, and mako exits immediately when it cannot connect. Wait (bounded) for
+# the socket, resolve the binary to an absolute path, then exec it. This is a
+# one-shot process; it never becomes a resident guard.
+set -u
+
+runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+export XDG_RUNTIME_DIR="$runtime"
+LOG=/tmp/kox-mako.log
+
+log() { printf '[%s] mako: %s\n' "$(date '+%F %T')" "$*" >>"$LOG"; }
+
+# Exactly one notification daemon per session.
+if pgrep -x mako >/dev/null 2>&1; then
+    log "already running - nothing to do"
+    exit 0
+fi
+
+# A fresh TTY login can miss the session bus address; point at the standard
+# user socket when it exists (same fallback as kox-waybar-autostart).
+if [[ -z "${DBUS_SESSION_BUS_ADDRESS:-}" && -S "$runtime/bus" ]]; then
+    export DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus"
+fi
+
+# Resolve by PATH first, then the standard system locations. Never rely on
+# the session PATH alone: the first autostart burst may not have ~/.local/bin
+# yet on a clean install.
+mako_bin=""
+if command -v mako >/dev/null 2>&1; then
+    mako_bin="$(command -v mako)"
+else
+    for candidate in /usr/bin/mako /usr/local/bin/mako /bin/mako; do
+        if [[ -x "$candidate" ]]; then
+            mako_bin="$candidate"
+            break
+        fi
+    done
+fi
+if [[ -z "$mako_bin" ]]; then
+    log "mako not found in PATH or /usr/bin - not starting"
+    exit 1
+fi
+
+# Bounded wait for the compositor socket: 5 s at 100 ms. Non-blocking from
+# Hyprland's point of view (hl.exec_cmd forks this script).
+for _ in $(seq 1 50); do
+    for socket in "$runtime"/wayland-*; do
+        [[ -S "$socket" ]] || continue
+        export WAYLAND_DISPLAY="${socket##*/}"
+        log "socket ${WAYLAND_DISPLAY} present - exec ${mako_bin}"
+        exec "$mako_bin"
+    done
+    sleep 0.1
+done
+
+log "no Wayland socket after 5s - exec ${mako_bin} anyway"
+exec "$mako_bin"

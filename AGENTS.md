@@ -129,6 +129,7 @@ KOX-OS/
     ├── kox-osd                   event-driven volume OSD
     ├── kox-panel                 GTK3 layer-shell panels (wifi/bt/battery)
     ├── kox-panel-autostart       guarded panel daemon start
+    ├── kox-mako-autostart        socket-gated notification daemon start
     ├── kox-pulse-autostart       pipewire-pulse guard
     ├── kox-session-env           D-Bus/systemd session environment publisher
     ├── kox-browser               XDG browser router (reads defaults.lua)
@@ -170,11 +171,13 @@ The `cachy-*` scripts are the inherited rice command surface. Keep them working;
 5. `kox-pulse-autostart`
 6. `kox-panel-autostart`
 7. `kox-osd`
-8. `mako`
+8. `kox-mako-autostart` (socket-gated notification daemon; resolves mako's absolute path)
 9. `udiskie --automount --no-notify --no-tray`
 10. `hyprpaper`
 11. `wl-paste --type text --watch cliphist store &` and the image twin (clipboard history)
 12. `hypridle` (idle rules from `~/.config/hypr/hypridle.conf`)
+
+KOX's own launchers are invoked by absolute path (`$HOME/.local/bin/...`), so the first autostart burst cannot lose them to a PATH race on a cold TTY boot. `kox-waybar-autostart` and `kox-mako-autostart` both wait (bounded) for the Wayland socket and resolve their system binary before spawning; `kox-session-env` publishes `--systemd --all` on systemd and `--all` on OpenRC/elogind.
 
 Lua API notes:
 
@@ -353,6 +356,7 @@ Never replace this with a naive copy. The Emergency Mode incident on 2026-11-22 
 | `~/.config/gtk-3.0/settings.ini`, `gtk-4.0/settings.ini` | `kox-theme` | GTK theme + dark flag |
 | `$XDG_RUNTIME_DIR/kox-bt-state.json` | `kox-bt-watcher` | shared Bluetooth state |
 | `/tmp/kox-waybar.log` | `kox-waybar-autostart` | bar boot timeline |
+| `/tmp/kox-mako.log` | `kox-mako-autostart` | notification daemon boot timeline |
 | `$XDG_RUNTIME_DIR/kox-scale-boot.log` | `kox-scale` | per-boot scale verdict |
 | `~/.cache/kox/pickers/themes/*.png` | `kox-theme` | generated preview cards |
 

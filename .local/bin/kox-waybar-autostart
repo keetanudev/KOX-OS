@@ -25,7 +25,6 @@
 set -u
 
 runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-WAYBAR_BIN="${KOX_WAYBAR_BIN:-waybar}"
 WAYBAR_ARGS="${KOX_WAYBAR_ARGS:-}"
 ATTEMPTS="${KOX_WAYBAR_ATTEMPTS:-3}"
 DEADLINE="${KOX_WAYBAR_DEADLINE:-2}"   # seconds the bar must survive to count as up
@@ -35,6 +34,31 @@ log() { printf '[%s] guard: %s\n' "$(date '+%F %T.%3N')" "$*" >>"$LOG"; }
 elapsed() {  # seconds since $1 (EPOCHREALTIME), 2 decimals
     awk -v a="$1" -v b="${EPOCHREALTIME:-$1}" 'BEGIN { printf "%.2f", b - a }'
 }
+
+# Resolve the bar to an absolute path. The first Hyprland autostart burst on a
+# fresh install can run before ~/.local/bin is on PATH; never let a PATH race
+# decide whether the bar appears.
+resolve_bin() {
+    local name="$1" candidate
+    if command -v "$name" >/dev/null 2>&1; then
+        command -v "$name"
+        return 0
+    fi
+    for candidate in "/usr/local/bin/$name" "/usr/bin/$name" "/bin/$name"; do
+        if [[ -x "$candidate" ]]; then
+            printf '%s\n' "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+if [[ -n "${KOX_WAYBAR_BIN:-}" ]]; then
+    WAYBAR_BIN="$KOX_WAYBAR_BIN"
+elif ! WAYBAR_BIN="$(resolve_bin waybar)"; then
+    log "waybar not found in PATH or /usr/bin - guard exits 1"
+    exit 1
+fi
 
 # Serialize with kox-scale's restart leg (same lock path). On a fresh
 # install the boot-time scale apply changes the bar height and restarts

@@ -5,10 +5,15 @@
 # portals and bus-launched apps inherit the session. On a systemd host the
 # user manager needs the same variables; OpenRC has no systemd user manager,
 # so that step is skipped there.
+#
+# Runs before the notification daemon and the panel daemon in autostart.lua.
+# `dbus-update-activation-environment --systemd --all` is the Arch form; the
+# plain form is the OpenRC/elogind equivalent.
 set -u
 
-dbus-update-activation-environment --all 2>/dev/null || true
-
 if [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null 2>&1; then
+    dbus-update-activation-environment --systemd --all 2>/dev/null || true
     systemctl --user import-environment 2>/dev/null || true
+else
+    dbus-update-activation-environment --all 2>/dev/null || true
 fi
