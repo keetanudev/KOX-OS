@@ -164,6 +164,7 @@ PACKAGES_COMMON=(
     # Utilities used by KOX and its pickers
     jq
     ffmpeg
+    fastfetch
     grim
     slurp
     hyprpicker
@@ -977,6 +978,22 @@ deploy_themes() {
     ok "Accent palettes staged in $dst."
 }
 
+deploy_fastfetch_assets() {
+    step "Installing KOX brand assets"
+
+    if [[ ! -d "$REPO_DIR/assets/fastfetch" ]]; then
+        warn "Repository has no assets/fastfetch directory; the fastfetch logo will be missing."
+        return 0
+    fi
+
+    # The fastfetch config under ~/.config points here. Keep the logo outside
+    # the repository so the config keeps working if ~/KOX-OS is moved.
+    local dst="$TARGET_HOME/.local/share/kox/fastfetch"
+    info "Staging fastfetch logo in $dst ..."
+    deploy_tree "$REPO_DIR/assets/fastfetch" "$dst" "fastfetch assets"
+    ok "Fastfetch logo staged in $dst."
+}
+
 make_scripts_executable() {
     step "Setting executable permissions"
 
@@ -1590,6 +1607,7 @@ main() {
     deploy_dotfiles
     deploy_wallpapers
     deploy_themes
+    deploy_fastfetch_assets
     make_scripts_executable
     clear_stale_kitty_cache
     restore_user_choices
