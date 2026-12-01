@@ -181,6 +181,12 @@ PACKAGES_COMMON=(
     micro
     btop
 
+    # GTK themes named by kox-theme's THEMES table. adw-gtk-theme installs
+    # the adw-gtk3 / adw-gtk3-dark themes and is available on both Arch and
+    # Artix. The remaining table themes are optional and are attempted
+    # best-effort through an AUR helper below (never a hard failure).
+    adw-gtk-theme
+
     # Fonts
     ttf-jetbrains-mono-nerd
     ttf-nerd-fonts-symbols
@@ -199,6 +205,21 @@ PACKAGES_OPENRC=(
 )
 
 PACKAGES_SYSTEMD=()
+
+# GTK themes referenced by kox-theme that are not in the shared official
+# package set. They are optional: a missing AUR helper only warns, and an
+# individual failure never aborts the install. materia-gtk-theme is official
+# on Arch; the helper resolves it from the repositories there and on Artix it
+# degrades to a warning when unavailable.
+PACKAGES_AUR_GTK=(
+    nordic-theme
+    orchis-theme-git
+    materia-gtk-theme
+    ant-dracula-gtk-theme
+    catppuccin-gtk-theme-mocha
+    everforest-gtk-theme-git
+    tokyonight-gtk-theme-git
+)
 
 PACKAGES=()
 
@@ -661,6 +682,42 @@ install_packages() {
     else
         ok "Critical session packages verified: dbus xdg-desktop-portal xdg-desktop-portal-gtk"
     fi
+
+    # AUR-only GTK themes are optional. kox-theme already reports a missing
+    # theme honestly, so a failed helper must never abort a fresh install.
+    install_optional_gtk_themes
+}
+
+install_optional_gtk_themes() {
+    local helper="" candidate
+    for candidate in yay paru; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            helper="$candidate"
+            break
+        fi
+    done
+
+    if [[ -z "$helper" ]]; then
+        warn "No AUR helper (yay/paru) found; optional GTK themes were skipped: ${PACKAGES_AUR_GTK[*]}."
+        warn "kox-theme will report those themes as not installed until you install them."
+        return 0
+    fi
+
+    local pkg failed=()
+    for pkg in "${PACKAGES_AUR_GTK[@]}"; do
+        info "Installing optional GTK theme via $helper: $pkg"
+        # </dev/null keeps a helper that wants to prompt from hanging a
+        # non-interactive kox update. A failure is collected, not fatal.
+        if ! "$helper" -S --needed --noconfirm "$pkg" </dev/null; then
+            failed+=("$pkg")
+        fi
+    done
+
+    if (( ${#failed[@]} > 0 )); then
+        warn "Optional GTK theme(s) were not installed: ${failed[*]}. kox-theme will report them as not installed."
+    else
+        ok "Optional GTK themes installed via $helper."
+    fi
 }
 
 backup_existing_configs() {
@@ -901,6 +958,23 @@ deploy_wallpapers() {
     if ((count == 0 && skipped == 0)); then
         warn "No wallpaper files found in $REPO_DIR/wallpapers."
     fi
+}
+
+deploy_themes() {
+    step "Installing accent palettes"
+
+    if [[ ! -d "$REPO_DIR/themes" ]]; then
+        warn "Repository has no themes/ directory; accent-only palettes (blue, pink) will be unavailable."
+        return 0
+    fi
+
+    # Stage the palettes outside the repository so `kox theme blue|pink`
+    # survives moving or deleting ~/KOX-OS. deploy_tree keeps the update
+    # atomic: a reader sees the old palette or the new one, never a gap.
+    local dst="$TARGET_HOME/.local/share/kox/themes"
+    info "Staging accent palettes in $dst ..."
+    deploy_tree "$REPO_DIR/themes" "$dst" "accent palettes"
+    ok "Accent palettes staged in $dst."
 }
 
 make_scripts_executable() {
@@ -1515,6 +1589,7 @@ main() {
     backup_existing_configs
     deploy_dotfiles
     deploy_wallpapers
+    deploy_themes
     make_scripts_executable
     clear_stale_kitty_cache
     restore_user_choices

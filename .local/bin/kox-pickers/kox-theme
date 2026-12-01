@@ -278,9 +278,12 @@ if [[ "${1:-}" == "--restore" ]]; then
   # `kox` persists the palette name instead of a theme-table entry.
   SAVED_ACCENT="$(cat "$ACCENT_STATE" 2>/dev/null || true)"
   if [[ -n "$SAVED_ACCENT" ]]; then
-    for repo_dir in "${KOX_REPO:-$HOME/KOX-OS}" "$HOME/KOX-OS"; do
-      if [[ -r "$repo_dir/themes/$SAVED_ACCENT.css" ]]; then
-        cp -- "$repo_dir/themes/$SAVED_ACCENT.css" "$ACCENT_CSS"
+    # Prefer the stable installer-staged palettes; keep the repository
+    # paths as fallbacks for an install that has not run yet.
+    for palette_dir in "$HOME/.local/share/kox/themes" \
+                       "${KOX_REPO:-$HOME/KOX-OS}/themes" "$HOME/KOX-OS/themes"; do
+      if [[ -r "$palette_dir/$SAVED_ACCENT.css" ]]; then
+        cp -- "$palette_dir/$SAVED_ACCENT.css" "$ACCENT_CSS"
         pkill -USR2 -x waybar 2>/dev/null || true
         exit 0
       fi
