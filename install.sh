@@ -1512,6 +1512,209 @@ install_system_files() {
     fi
 }
 
+# -----------------------------------------------------------------------------
+# Plymouth boot splash (Arch/systemd only)
+#
+# Install counterpart to scripts/remove-plymouth.sh. main stays strictly
+# OpenRC-compatible: every function below is a no-op unless the detected
+# platform is Arch/CachyOS with systemd.
+# -----------------------------------------------------------------------------
+plymouth_hooks_line() {
+    # Emit a HOOKS=(...) line with plymouth after udev (or base), or nothing
+    # when the hook is already present. Pure function, safe to test.
+    local hooks_line="$1" inner anchor=-1 i
+    inner="${hooks_line#*(}"
+    inner="${inner%)*}"
+    local -a hooks=() out=()
+    read -r -a hooks <<< "$inner"
+
+    for i in "${!hooks[@]}"; do
+        [[ "${hooks[$i]}" == plymouth ]] && return 0
+    done
+
+    for i in "${!hooks[@]}"; do
+        [[ "${hooks[$i]}" == udev ]] && { anchor=$i; break; }
+    done
+    if (( anchor < 0 )); then
+        for i in "${!hooks[@]}"; do
+            [[ "${hooks[$i]}" == base ]] && { anchor=$i; break; }
+        done
+    fi
+
+    if (( anchor >= 0 )); then
+        out=("${hooks[@]:0:anchor+1}" plymouth "${hooks[@]:anchor+1}")
+    else
+        out=("${hooks[@]}" plymouth)
+    fi
+    printf 'HOOKS=(%s)\n' "${out[*]}"
+}
+
+grub_splash_line() {
+    # Emit GRUB_CMDLINE_LINUX_DEFAULT with splash appended (keeping the
+    # original quoting), or nothing when splash is already present.
+    local line="$1" key raw value quote='"'
+    key="${line%%=*}"
+    raw="${line#*=}"
+    if [[ "$raw" == \"*\" ]]; then
+        value="${raw:1:${#raw}-2}"
+    elif [[ "$raw" == \'*\' ]]; then
+        quote="'"
+        value="${raw:1:${#raw}-2}"
+    else
+        value="$raw"
+    fi
+
+    [[ "$value" =~ (^|[[:space:]])splash([[:space:]]|$) ]] && return 0
+
+    local new_value="splash"
+    [[ -n "$value" ]] && new_value="$value splash"
+    printf '%s=%s%s%s\n' "$key" "$quote" "$new_value" "$quote"
+}
+
+write_root_file() {
+    # Replace a root-owned system file, keeping a timestamped backup beside
+    # it. Only the two boot-config files below use this path.
+    local file="$1" ts="$2" content="$3" tmp
+    tmp="$(mktemp)" || { warn "Could not create a temporary file for $file."; return 1; }
+    printf '%s\n' "$content" > "$tmp" || {
+        warn "Could not write a temporary copy of $file."
+        rm -f -- "$tmp"
+        return 1
+    }
+
+    if ! sudo cp -a -- "$file" "$file.kox-install-plymouth.$ts.bak"; then
+        warn "Could not back up $file; leaving it unchanged."
+        rm -f -- "$tmp"
+        return 1
+    fi
+    if ! sudo install -m 644 -- "$tmp" "$file"; then
+        warn "Could not write $file; its backup is $file.kox-install-plymouth.$ts.bak."
+        rm -f -- "$tmp"
+        return 1
+    fi
+
+    rm -f -- "$tmp"
+    ok "Updated $file (backup: $file.kox-install-plymouth.$ts.bak)."
+}
+
+ensure_mkinitcpio_plymouth_hook() {
+    local ts="$1" conf="${2:-/etc/mkinitcpio.conf}" hooks_line new_line
+    if [[ ! -f "$conf" ]]; then
+        warn "$conf not found; the plymouth hook was not added."
+        return 1
+    fi
+
+    hooks_line="$(grep -m1 -E '^[[:space:]]*HOOKS=\(' "$conf" 2>/dev/null || true)"
+    if [[ -z "$hooks_line" ]]; then
+        warn "No HOOKS=(...) line in $conf; the plymouth hook was not added."
+        return 1
+    fi
+
+    new_line="$(plymouth_hooks_line "$hooks_line")"
+    if [[ -z "$new_line" ]]; then
+        info "mkinitcpio: plymouth hook already present."
+        return 0
+    fi
+
+    write_root_file "$conf" "$ts" "$(awk -v repl="$new_line" \
+        '/^[[:space:]]*HOOKS=\(/ && !done { print repl; done=1; next } { print }' "$conf")" || return 1
+    info "mkinitcpio: $new_line"
+}
+
+ensure_grub_splash() {
+    local ts="$1" grub="${2:-/etc/default/grub}" line new_line
+    if [[ ! -f "$grub" ]]; then
+        warn "$grub not found; the splash kernel parameter was not added."
+        return 1
+    fi
+
+    line="$(grep -m1 -E '^[[:space:]]*GRUB_CMDLINE_LINUX_DEFAULT=' "$grub" 2>/dev/null || true)"
+    if [[ -z "$line" ]]; then
+        warn "No GRUB_CMDLINE_LINUX_DEFAULT line in $grub; splash was not added."
+        return 1
+    fi
+
+    new_line="$(grub_splash_line "$line")"
+    if [[ -z "$new_line" ]]; then
+        info "GRUB: splash already present."
+        return 0
+    fi
+
+    write_root_file "$grub" "$ts" "$(awk -v repl="$new_line" \
+        '/^[[:space:]]*GRUB_CMDLINE_LINUX_DEFAULT=/ && !done { print repl; done=1; next } { print }' "$grub")" || return 1
+    info "GRUB: $new_line"
+}
+
+install_plymouth() {
+    if [[ "$DISTRO_FAMILY" != arch || "$INIT_SYSTEM" != systemd ]]; then
+        info "Plymouth is Arch/systemd-only; skipping on ${DISTRO_FAMILY:-unknown}/${INIT_SYSTEM:-unknown}."
+        return 0
+    fi
+
+    step "Installing the KOX Plymouth boot splash"
+
+    local theme_src="$REPO_DIR/plymouth/themes/kox"
+    local theme_dst="/usr/share/plymouth/themes/kox"
+    local ts
+    ts="$(date +%Y%m%d%H%M%S)"
+
+    if [[ ! -d "$theme_src" ]]; then
+        warn "Missing $theme_src; the KOX Plymouth theme was not installed."
+        return 0
+    fi
+
+    info "Ensuring plymouth is installed ..."
+    if ! sudo pacman -S --needed --noconfirm plymouth; then
+        warn "Could not install plymouth; the boot splash is unchanged."
+        return 0
+    fi
+
+    info "Installing the KOX Plymouth theme in $theme_dst ..."
+    if ! sudo install -d -m 755 "$theme_dst"; then
+        warn "Could not create $theme_dst; the boot splash is unchanged."
+        return 0
+    fi
+    if ! sudo cp -a -- "$theme_src/." "$theme_dst/"; then
+        warn "Could not copy the KOX Plymouth theme; the boot splash is unchanged."
+        return 0
+    fi
+
+    if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+        if sudo plymouth-set-default-theme kox; then
+            ok "Plymouth default theme set to kox."
+        else
+            warn "Could not set the Plymouth default theme to kox."
+        fi
+    else
+        warn "plymouth-set-default-theme is missing; the default theme was not changed."
+    fi
+
+    ensure_mkinitcpio_plymouth_hook "$ts" || true
+    ensure_grub_splash "$ts" || true
+
+    if command -v grub-mkconfig >/dev/null 2>&1; then
+        if sudo grub-mkconfig -o /boot/grub/grub.cfg; then
+            ok "Rebuilt /boot/grub/grub.cfg."
+        else
+            warn "grub-mkconfig failed; the GRUB menu was not rebuilt."
+        fi
+    else
+        warn "grub-mkconfig not found; the GRUB menu was not rebuilt."
+    fi
+
+    if command -v mkinitcpio >/dev/null 2>&1; then
+        if sudo mkinitcpio -P; then
+            ok "Rebuilt the initramfs (mkinitcpio -P)."
+        else
+            warn "mkinitcpio -P failed; the KOX splash may not appear."
+        fi
+    else
+        warn "mkinitcpio not found; the initramfs was not rebuilt."
+    fi
+
+    info "Reboot to see the KOX splash. No reboot was performed."
+}
+
 verify_critical_services() {
     step "Checking critical services"
 
@@ -1597,6 +1800,7 @@ main() {
     setup_services
     setup_groups
     install_system_files
+    install_plymouth
     verify_critical_services
     verify_deploy
     print_final
