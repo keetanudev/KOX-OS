@@ -690,6 +690,25 @@ install_packages() {
 }
 
 install_optional_gtk_themes() {
+    # pacman -Q is the single source of truth for what is installed. An AUR
+    # helper still resolves AUR metadata (and checks upstream for -git
+    # themes) even with --needed, so never hand it a theme that is already
+    # installed: on `kox update` that was a slow, pointless rebuild check
+    # on every run. Installed themes are skipped; only missing ones are
+    # passed to the helper, in one batched call.
+    local pkg
+    local missing=()
+    for pkg in "${PACKAGES_AUR_GTK[@]}"; do
+        if ! pacman -Q "$pkg" >/dev/null 2>&1; then
+            missing+=("$pkg")
+        fi
+    done
+
+    if (( ${#missing[@]} == 0 )); then
+        ok "Optional GTK themes already installed; skipping."
+        return 0
+    fi
+
     local helper="" candidate
     for candidate in yay paru; do
         if command -v "$candidate" >/dev/null 2>&1; then
@@ -699,23 +718,18 @@ install_optional_gtk_themes() {
     done
 
     if [[ -z "$helper" ]]; then
-        warn "No AUR helper (yay/paru) found; optional GTK themes were skipped: ${PACKAGES_AUR_GTK[*]}."
+        warn "No AUR helper (yay/paru) found; optional GTK themes were skipped: ${missing[*]}."
+        warn "Install them manually with: yay -S --needed --noconfirm ${missing[*]}"
         warn "kox-theme will report those themes as not installed until you install them."
         return 0
     fi
 
-    local pkg failed=()
-    for pkg in "${PACKAGES_AUR_GTK[@]}"; do
-        info "Installing optional GTK theme via $helper: $pkg"
-        # </dev/null keeps a helper that wants to prompt from hanging a
-        # non-interactive kox update. A failure is collected, not fatal.
-        if ! "$helper" -S --needed --noconfirm "$pkg" </dev/null; then
-            failed+=("$pkg")
-        fi
-    done
-
-    if (( ${#failed[@]} > 0 )); then
-        warn "Optional GTK theme(s) were not installed: ${failed[*]}. kox-theme will report them as not installed."
+    info "Installing optional GTK themes via $helper: ${missing[*]}"
+    # </dev/null keeps a helper that wants to prompt from hanging a
+    # non-interactive kox update. A failure is not fatal: this is one
+    # batched best-effort call, so a failure warns about all missing themes.
+    if ! "$helper" -S --needed --noconfirm "${missing[@]}" </dev/null; then
+        warn "Optional GTK theme(s) were not installed: ${missing[*]}. kox-theme will report them as not installed."
     else
         ok "Optional GTK themes installed via $helper."
     fi
