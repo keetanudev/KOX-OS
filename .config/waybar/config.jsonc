@@ -27,9 +27,12 @@
     "modules-center": ["custom/bluetooth#ghost", "custom/wifi#ghost", "pulseaudio#ghost", "custom/battery#ghost", "hyprland/workspaces", "clock", "custom/wifi", "custom/bluetooth", "pulseaudio", "custom/battery", "custom/power", "hyprland/workspaces#ghost"],
     "modules-right": [],
 
-    "hyprland/workspaces": {},
+    "hyprland/workspaces": {
+        "persistent-workspaces": {"*": 5}
+    },
     "hyprland/workspaces#ghost": {
-        "tooltip": false
+        "tooltip": false,
+        "persistent-workspaces": {"*": 5}
     },
 
     "clock": {
