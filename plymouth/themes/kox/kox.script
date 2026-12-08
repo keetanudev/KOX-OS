@@ -13,9 +13,16 @@ logo_sprite.SetOpacity(1);
 fun recenter() {
     screen_w = Window.GetWidth();
     screen_h = Window.GetHeight();
-    logo_sprite.SetPosition(screen_w / 2 - logo_img.GetWidth() / 2,
-                            screen_h / 2 - logo_img.GetHeight() / 2,
+    logo_sprite.SetPosition(Window.GetX() + screen_w / 2 - logo_img.GetWidth() / 2,
+                            Window.GetY() + screen_h / 2 - logo_img.GetHeight() / 2,
                             10);
 }
 
 recenter();
+// Recompute from the live window size on every refresh: the DRM/KMS
+// handoff (simpledrm -> native GPU) can change the resolution mid-boot,
+// and a position fixed at init would keep stale coordinates and leave
+// the logo off-centre. Registered as the refresh callback (same API
+// pattern as Plymouth's stock script theme), so centering follows the
+// current dimensions across resolution changes.
+Plymouth.SetRefreshFunction(recenter);
