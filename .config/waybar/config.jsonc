@@ -28,11 +28,11 @@
     "modules-right": [],
 
     "hyprland/workspaces": {
-        "persistent-workspaces": {"*": 5}
+        "persistent-workspaces": {"*": 3}
     },
     "hyprland/workspaces#ghost": {
         "tooltip": false,
-        "persistent-workspaces": {"*": 5}
+        "persistent-workspaces": {"*": 3}
     },
 
     "clock": {
