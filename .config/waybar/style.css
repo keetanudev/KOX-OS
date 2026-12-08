@@ -129,7 +129,9 @@ window#waybar > box {
 #pulseaudio,
 #custom-battery {
     color: #f8f8f2;
-    border-left: 1px solid rgba(255, 255, 255, 0.1);
+    /* No border-left: the internal dividers between the wifi/bluetooth/
+       pulse/battery icons read as stray lines inside the pill. The
+       pill's own edges (wifi border-left, battery border-right) remain. */
 }
 
 #custom-battery {
