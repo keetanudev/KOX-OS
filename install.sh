@@ -882,7 +882,7 @@ reload_hyprland_if_running() {
 }
 
 deploy_dotfiles() {
-    local defaults_state=""
+    local defaults_state="" hypridle_state=""
     step "Deploying KOX OS dotfiles"
 
     mkdir -p "$TARGET_HOME/.config" "$TARGET_HOME/.local/bin"
@@ -899,10 +899,21 @@ deploy_dotfiles() {
         cp -p -- "$TARGET_HOME/.config/hypr/defaults.lua" "$defaults_state" ||
             die "Could not preserve the selected application defaults."
     fi
+    # hypridle.conf is user-customized state (kox idle edits it in place),
+    # so keep existing timeouts when deploying the shipped defaults.
+    if [[ -f "$TARGET_HOME/.config/hypr/hypridle.conf" ]]; then
+        hypridle_state="$TARGET_HOME/.config/hypr/.hypridle.conf.kox-preserve.$$"
+        cp -p -- "$TARGET_HOME/.config/hypr/hypridle.conf" "$hypridle_state" ||
+            die "Could not preserve user-customized idle timeouts."
+    fi
     deploy_tree "$REPO_DIR/.config" "$TARGET_HOME/.config" "~/.config"
     if [[ -n $defaults_state ]]; then
         mv -f -- "$defaults_state" "$TARGET_HOME/.config/hypr/defaults.lua" ||
             die "Could not restore the selected application defaults."
+    fi
+    if [[ -n $hypridle_state ]]; then
+        mv -f -- "$hypridle_state" "$TARGET_HOME/.config/hypr/hypridle.conf" ||
+            die "Could not restore user-customized idle timeouts."
     fi
 
     # The shipped dotfiles are authored at UI scale 10 (Waybar height 24,
