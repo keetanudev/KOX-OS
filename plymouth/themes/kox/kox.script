@@ -10,11 +10,25 @@ logo_sprite = Sprite(logo_img);
 logo_sprite.SetZ(10);
 logo_sprite.SetOpacity(1);
 
+// The visible glyphs are not centred inside the 640x240 canvas.
+// Measured content bbox (two independent PNG decoders, threshold-
+// robust): x=40..396, y=16..176, i.e. content centre (218.5, 96.5)
+// vs canvas centre (320, 120) — glyphs sit 101.5px left and 23.5px
+// above canvas centre. Centring the canvas therefore left the logo
+// visibly drifted left/up (candidate D, confirmed on a diagnostic
+// boot: Window.GetX/GetY were 0 and the refresh tick incremented
+// normally, ruling out a bogus window origin and missed refreshes;
+// even dimensions + double division rule out truncation).
+// Shift by the measured offset so the glyphs, not the canvas, land
+// on the screen centre.
+GLYPH_OFFSET_X = 101.5;
+GLYPH_OFFSET_Y = 23.5;
+
 fun recenter() {
     screen_w = Window.GetWidth();
     screen_h = Window.GetHeight();
-    logo_sprite.SetPosition(Window.GetX() + screen_w / 2 - logo_img.GetWidth() / 2,
-                            Window.GetY() + screen_h / 2 - logo_img.GetHeight() / 2,
+    logo_sprite.SetPosition(Window.GetX() + screen_w / 2 - logo_img.GetWidth() / 2 + GLYPH_OFFSET_X,
+                            Window.GetY() + screen_h / 2 - logo_img.GetHeight() / 2 + GLYPH_OFFSET_Y,
                             10);
 }
 
