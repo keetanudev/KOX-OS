@@ -343,6 +343,7 @@ Never replace this with a naive copy. The Emergency Mode incident on 2026-11-22 
 | --- | --- | --- |
 | `~/.config/kox/ui-scale` | `kox-scale` | integer 9–20, reference 11 |
 | `~/.config/hypr/defaults.lua` | `kox default` | user-selected app roles; the installer preserves it across deploys |
+| `~/.config/hypr/hypridle.conf` | `kox idle` | user-customized idle timeouts; the installer preserves it across deploys |
 | `~/.config/kox/pickers/theme` | `kox-theme` | active coverflow theme name |
 | `~/.config/kox/pickers/theme-border` | `kox-theme` | `rrggbbaa` border colour read by `looknfeel.lua` |
 | `~/.config/kox/pickers/accent` | `kox` / `kox-theme` | accent-only palette name (e.g. `blue`) |
