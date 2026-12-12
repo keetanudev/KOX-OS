@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kox-bar: KOX OS bar-style selector.
+# kox-bar: K.OX bar-style selector.
 #
 # Same architecture as the other kox pickers (coverflow + fuzzel fallback,
 # state file + --restore re-apply after a dotfile deploy, notify(),

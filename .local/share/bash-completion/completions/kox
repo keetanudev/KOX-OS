@@ -1,4 +1,4 @@
-# bash completion for the kox command center (KOX OS).
+# bash completion for the kox command center (K.OX).
 # Word lists are static; update alongside the command list in .local/bin/kox.
 _kox() {
     local cur prev command

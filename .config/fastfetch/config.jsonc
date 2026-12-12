@@ -3,7 +3,10 @@
   "logo": {
     // Pure text logo, copied from the installer banner: crisp glyphs at any
     // font size and no image decoding (the old kitty-direct PNG looked
-    // blurry/blocky). kox-ascii.txt is deployed from .config/kox/.
+    // blurry/blocky). kox-ascii.txt is deployed from .config/kox/ and
+    // uses the $1 color placeholder so the accent is applied per line.
+    // "file" (not "file-raw" or "raw") is required for placeholder
+    // replacement; "raw" prints the file as a binary image payload.
     "type": "file",
     "source": "~/.config/kox/kox-ascii.txt",
     "color": {

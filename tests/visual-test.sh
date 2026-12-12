@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Launch the primary KOX surfaces together for a quick visual review.
+# Launch the primary K.OX surfaces together for a quick visual review.
 set -euo pipefail
 
 for command in kitty notify-send fuzzel; do
@@ -9,12 +9,12 @@ for command in kitty notify-send fuzzel; do
     fi
 done
 
-kitty --title 'KOX Visual Test' bash -lc \
-    'printf "KOX OS visual regression check\\n\\nKitty foreground, background, font and padding preview.\\n"; exec bash -i' &
+kitty --title 'K.OX Visual Test' bash -lc \
+    'printf "K.OX visual regression check\\n\\nKitty foreground, background, font and padding preview.\\n"; exec bash -i' &
 
 sleep 0.5
-notify-send --app-name='KOX Visual Test' \
-    'KOX visual regression check' \
+notify-send --app-name='K.OX Visual Test' \
+    'K.OX visual regression check' \
     'Mako notification: shared charcoal surface, JetBrains Mono and accent border.'
 
 # Keep the launcher as the final foreground surface for inspection.

@@ -1,5 +1,5 @@
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
--- KOX OS — Hyprland entrypoint (Lua)                     --
+-- K.OX — Hyprland entrypoint (Lua)                     --
 -- Loaded by Hyprland at startup                          --
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 
@@ -13,7 +13,7 @@ local rescueBind
 do
     local ok, bind = pcall(hl.bind, "SUPER + SHIFT + ESCAPE",
         hl.dsp.exec_cmd((os.getenv("HOME") or "/root") .. "/.local/bin/kox-terminal"),
-        { description = "KOX rescue terminal (config recovery)" })
+        { description = "K.OX rescue terminal (config recovery)" })
     if ok then
         rescueBind = bind
     else

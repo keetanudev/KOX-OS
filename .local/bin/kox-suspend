@@ -40,7 +40,7 @@ rc=$?
 
 if ((rc != 0)); then
     printf 'kox-suspend: suspend failed (rc=%s, init=%s).\n' "$rc" "$INIT_SYSTEM" >&2
-    notify-send "KOX" "Suspend failed" 2>/dev/null || true
+    notify-send "K.OX" "Suspend failed" 2>/dev/null || true
 fi
 
 exit $rc

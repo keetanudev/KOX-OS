@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=KOX Browser Router
-Comment=Open links with the selected KOX browser
+Name=K.OX Browser Router
+Comment=Open links with the selected K.OX browser
 Exec=kox-browser %U
 TryExec=kox-browser
 Icon=web-browser

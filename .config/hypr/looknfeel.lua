@@ -1,5 +1,5 @@
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
--- KOX OS — Look and feel                     --
+-- K.OX — Look and feel                     --
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 
 -- Theme border accent: kox-theme (step 6) writes the active theme's border

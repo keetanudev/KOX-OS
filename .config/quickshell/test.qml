@@ -1,4 +1,4 @@
-// KOX OS lockscreen — TEST WINDOW (window-mode, no session lock).
+// K.OX lockscreen — TEST WINDOW (window-mode, no session lock).
 // Same UI and the same PAM wiring as the real lock.qml will use, but drawn
 // in a plain frameless window so the look and the PamContext can be
 // verified safely before touching WlSessionLock. Run:
@@ -89,7 +89,7 @@ Scope {
     Window {
         id: win
         visible: true
-        title: "KOX lock test"
+        title: "K.OX lock test"
         width: 480
         height: 700
         color: "transparent"

@@ -1,4 +1,4 @@
-// KOX OS lockscreen — real session lock (WlSessionLock + PAM).
+// K.OX lockscreen — real session lock (WlSessionLock + PAM).
 //
 // Choreography (all on-demand, no resident daemon):
 //   1. kox-lock (Super+Ctrl+L) spawns this file.
@@ -479,7 +479,7 @@ Scope {
     // ever touching the real session. Never maps on a real lock. ──
     Window {
         visible: root.dryRun
-        title: "KOX lock check"
+        title: "K.OX lock check"
         width: 1024
         height: 720
         color: "#f2191b20"

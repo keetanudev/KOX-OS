@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kox-bluetooth: KOX OS Waybar Bluetooth widget.
+# kox-bluetooth: K.OX Waybar Bluetooth widget.
 #
 # Status (Waybar custom module, return-type json, interval 5): tri-state probe
 # (connected | on | off — the rice's lesson) with a fourth degraded state when

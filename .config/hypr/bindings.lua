@@ -246,7 +246,7 @@ end
 ------------------
 ---- KOX EXTRAS --
 ------------------
--- KOX OS additions beyond the rice set (non-conflicting):
+-- K.OX additions beyond the rice set (non-conflicting):
 --   Super+D: second launcher bind (cachy-launcher is `exec fuzzel`)
 safe_bind(mainMod .. " + D", hl.dsp.exec_cmd("cachy-launcher"))
 --   Super+Shift+T / Super+Shift+W: KOX visual pickers (theme / wallpaper)

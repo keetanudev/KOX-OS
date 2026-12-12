@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # =============================================================================
-#  KOX OS installer
+#  K.OX installer
 #
-#  Deploys the KOX OS desktop on a fresh Artix Linux (OpenRC), Arch Linux
+#  Deploys the K.OX desktop on a fresh Artix Linux (OpenRC), Arch Linux
 #  (systemd) or CachyOS (systemd) installation.
 #  Run it as your normal user from the root of the KOX-OS repository:
 #
@@ -48,16 +48,16 @@ trap 'printf "\n%s[ FAIL ]%s Unexpected error on line %s: %s\n" "$RED" "$RESET" 
 print_banner() {
     printf '\n%s%s' "$PINK" "$BOLD"
     cat <<'BANNER'
-  ██╗  ██╗ ██████╗ ██╗  ██╗
-  ██║ ██╔╝██╔═══██╗╚██╗██╔╝
-  █████╔╝ ██║   ██║ ╚███╔╝
-  ██╔═██╗ ██║   ██║ ██╔██╗
-  ██║  ██╗╚██████╔╝██╔╝ ██╗
-  ╚═╝  ╚═╝ ╚═════╝ ╚═╝  ╚═╝
+  ██╗  ██╗       ██████╗ ██╗  ██╗
+  ██║ ██╔╝      ██╔═══██╗ ╚██╗██╔╝
+  █████╔╝       ██║   ██║  ╚███╔╝
+  ██╔═██╗   ██  ██║   ██║  ██╔██╗
+  ██║  ██╗  ██  ╚██████╔╝ ██╔╝ ██╗
+  ╚═╝  ╚═╝       ╚═════╝  ╚═╝  ╚═╝
 BANNER
     printf '%s\n' "$RESET"
-    printf '  %s%s%s\n' "$DIM" "${PLATFORM_LABEL:-Linux + Hyprland}" "$RESET"
-    printf '  %sThe official KOX OS installer%s\n' "$DIM" "$RESET"
+    printf "  %sK.OX (Keetanu's Operating Extension)%s\n" "$DIM" "$RESET"
+    printf '  %s%s%s\n' "$DIM" "${PLATFORM_LABEL:-Artix Linux + Hyprland + OpenRC}" "$RESET"
 }
 
 # -----------------------------------------------------------------------------
@@ -99,10 +99,10 @@ AUTOLOGIN_END="# <<< KOX OS autologin <<<"
 # Notes:
 #   - Artix splits OpenRC init scripts into *-openrc packages; Arch gets the
 #     units from the main packages and uses systemd-logind instead of elogind.
-#   - pipewire-pulse has no OpenRC user service here; KOX starts it at session
+#   - pipewire-pulse has no OpenRC user service here; K.OX starts it at session
 #     login through kox-pulse-autostart. On systemd the socket units cover it.
 #   - swww and inter-font are intentionally not listed: they are absent from
-#     the configured Artix repositories, and KOX uses hyprpaper and the bundled
+#     the configured Artix repositories, and K.OX uses hyprpaper and the bundled
 #     font set instead, so the shared list stays portable.
 #   - Every name below is also present in the Arch official repositories
 #     (verified against archlinux.org on 2026-11-24).
@@ -123,7 +123,7 @@ PACKAGES_COMMON=(
     mako
     quickshell
 
-    # KOX panels and scaling engine
+    # K.OX panels and scaling engine
     python
     python-gobject
     python-cairo
@@ -161,7 +161,7 @@ PACKAGES_COMMON=(
     xdg-desktop-portal-gtk
     xdg-desktop-portal-hyprland
 
-    # Utilities used by KOX and its pickers
+    # Utilities used by K.OX and its pickers
     jq
     ffmpeg
     fastfetch
@@ -463,7 +463,7 @@ ensure_user_service() {
 # -----------------------------------------------------------------------------
 # Platform detection
 #
-# KOX ships one tree that runs on the Artix/OpenRC development box and on the
+# K.OX ships one tree that runs on the Artix/OpenRC development box and on the
 # Arch/systemd SATA machine. Detect the init system instead of assuming either:
 # running from an Arch ISO or a chroot has systemd installed but not PID 1, so
 # service setup has an explicit offline path.
@@ -489,7 +489,7 @@ detect_platform() {
         *artix*) DISTRO_FAMILY=artix ;;
         *arch*|*cachyos*) DISTRO_FAMILY=arch ;;
         *)
-            die "KOX OS supports Artix Linux (OpenRC) and Arch Linux (systemd); detected: ${PRETTY_NAME:-unknown}."
+            die "K.OX supports Artix Linux (OpenRC) and Arch Linux (systemd); detected: ${PRETTY_NAME:-unknown}."
             ;;
     esac
 
@@ -608,7 +608,7 @@ preflight() {
         fi
     fi
 
-    ok "KOX OS repository found at $REPO_DIR"
+    ok "K.OX repository found at $REPO_DIR"
 
     info "Requesting sudo privileges ..."
     if ! sudo -v; then
@@ -651,7 +651,7 @@ ask_user_name() {
 }
 
 install_packages() {
-    step "Installing the KOX OS stack"
+    step "Installing the K.OX stack"
 
     info "Compositor: Hyprland, portals and XWayland"
     info "Shell: Waybar, Quickshell, kitty, fuzzel and mako"
@@ -664,7 +664,7 @@ install_packages() {
         die "Package installation failed. Fix the pacman error above (a full 'sudo pacman -Syu' may be needed), then run the installer again."
     fi
 
-    # The compositor, terminal and pickers are the tools the KOX session
+    # The compositor, terminal and pickers are the tools the K.OX session
     # starts on boot. Some distros (and split repos) can leave a package out;
     # warn loudly instead of failing the whole install for one app.
     local required
@@ -887,7 +887,7 @@ reload_hyprland_if_running() {
 
 deploy_dotfiles() {
     local defaults_state="" hypridle_state=""
-    step "Deploying KOX OS dotfiles"
+    step "Deploying K.OX dotfiles"
 
     mkdir -p "$TARGET_HOME/.config" "$TARGET_HOME/.local/bin"
 
@@ -942,6 +942,13 @@ deploy_dotfiles() {
 
     info "Installing ~/.local ..."
     deploy_tree "$REPO_DIR/.local" "$TARGET_HOME/.local" "~/.local"
+
+    # User-facing alias: `k-ox` runs the same CLI as `kox`. The command
+    # remains `kox` internally; recreate the symlink on every deploy so
+    # it always points at the deployed script.
+    if [[ -e "$TARGET_HOME/.local/bin/kox" ]]; then
+        ln -sfn -- "$TARGET_HOME/.local/bin/kox" "$TARGET_HOME/.local/bin/k-ox"
+    fi
 
     # Bring the panel back up once the new files are in place; the pkill
     # above guarantees exactly one daemon instance (no duplicates/second bar).
@@ -1199,7 +1206,7 @@ ensure_path_block() {
     {
         printf '\n%s\n' "$PATH_BEGIN"
         printf '%s\n' \
-            '# Put KOX user scripts on PATH for login shells.' \
+            '# Put K.OX user scripts on PATH for login shells.' \
             'case ":$PATH:" in' \
             '    *":$HOME/.local/bin:"*) ;;' \
             '    *) export PATH="$HOME/.local/bin:$PATH" ;;' \
@@ -1297,7 +1304,7 @@ ensure_autologin_block() {
 emit_autologin_block() {
     printf '\n%s\n' "$AUTOLOGIN_BEGIN"
     cat <<'EOF'
-# KOX OS - start the Wayland session automatically on tty1 logins.
+# K.OX - start the Wayland session automatically on tty1 logins.
 # Skipped for SSH/terminals, an existing display, or KOX_NO_SESSION=1.
 # Export the session environment first: a fresh TTY login has almost none,
 # and portals, D-Bus and Firefox break without it.
@@ -1307,7 +1314,7 @@ if [[ "$(tty)" == "/dev/tty1" ]] \
    && [[ -z "$KOX_NO_SESSION" ]] \
    && command -v start-hyprland >/dev/null 2>&1
 then
-    # KOX user scripts (kox-waybar-autostart, kox-session-env, kox-scale, ...)
+    # K.OX user scripts (kox-waybar-autostart, kox-session-env, kox-scale, ...)
     # must be reachable before the session starts, not only in interactive
     # shells. This is deliberately inside the guarded block and before exec.
     case ":$PATH:" in
@@ -1337,7 +1344,7 @@ then
         export DBUS_SESSION_BUS_ADDRESS="unix:path=$XDG_RUNTIME_DIR/bus"
     fi
 
-    # KOX OS: launch via the proper watchdog launcher (no boot warning).
+    # K.OX: launch via the proper watchdog launcher (no boot warning).
     exec start-hyprland
 fi
 EOF
@@ -1356,7 +1363,7 @@ configure_zsh_autologin() {
     local legacy_marker="KOX OS - start the Wayland session automatically at login."
 
     if [[ ! -f "$zp" ]]; then
-        printf '%s\n' '# KOX OS - zprofile written by install.sh.' >"$zp"
+        printf '%s\n' '# K.OX - zprofile written by install.sh.' >"$zp"
     fi
 
     if grep -qF "$AUTOLOGIN_BEGIN" "$zp"; then
@@ -1494,7 +1501,7 @@ setup_services() {
     if [[ -x /etc/user/init.d/pipewire-pulse ]]; then
         ensure_user_service pipewire-pulse "PipeWire Pulse"
     else
-        warn "No OpenRC user service for pipewire-pulse; KOX starts it via kox-pulse-autostart inside Hyprland."
+        warn "No OpenRC user service for pipewire-pulse; K.OX starts it via kox-pulse-autostart inside Hyprland."
     fi
 }
 
@@ -1543,13 +1550,13 @@ setup_groups() {
 }
 
 install_system_files() {
-    step "Installing KOX system configuration"
+    step "Installing K.OX system configuration"
 
     local rule_src="$REPO_DIR/etc/polkit-1/rules.d/49-kox-network.rules"
     local rule_dst="/etc/polkit-1/rules.d/49-kox-network.rules"
 
     # NetworkManager's stock polkit rule only allows the wheel group, and
-    # KOX runs no polkit authentication agent inside the Hyprland session.
+    # K.OX runs no polkit authentication agent inside the Hyprland session.
     # Without this rule every Wi-Fi connect/forget from the panel fails with
     # "Insufficient privileges". The network group is the intended gate.
     if [[ -f "$rule_src" ]]; then
@@ -1827,7 +1834,7 @@ verify_critical_services() {
 
 print_final() {
     printf '\n  %s%s━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n' "$PINK" "$BOLD" "$RESET"
-    printf '  %s%s  KOX OS  ·  INSTALLED%s\n' "$PINK" "$BOLD" "$RESET"
+    printf '  %s%s  K.OX  ·  INSTALLED%s\n' "$PINK" "$BOLD" "$RESET"
     printf '  %s%s━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n' "$PINK" "$BOLD" "$RESET"
     printf '\n  %sWelcome, %s.%s\n\n' "$BOLD" "$KOX_USER_NAME" "$RESET"
     printf '  %sReboot to start your new desktop:%s\n' "$DIM" "$RESET"
@@ -1847,7 +1854,7 @@ print_final() {
         printf '\n  %s%d non-fatal warnings were reported above.%s\n' "$YELLOW" "$WARNINGS" "$RESET"
     fi
 
-    printf '\n  %s%sKOX OS is ready.%s\n\n' "$GREEN" "$BOLD" "$RESET"
+    printf '\n  %s%sK.OX is ready.%s\n\n' "$GREEN" "$BOLD" "$RESET"
 }
 
 main() {

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kox-lock: KOX OS session lock entry point (Super+Ctrl+L).
+# kox-lock: K.OX session lock entry point (Super+Ctrl+L).
 #
 # Primary: the KOX lockscreen — quickshell/QML at
 # ~/.config/quickshell/lock.qml (WlSessionLock + PamContext, thin clock +
