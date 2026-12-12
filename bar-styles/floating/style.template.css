@@ -47,22 +47,24 @@ window#waybar > box {
     padding: 0;
 }
 
-/* All buttons reserve the same 1px bottom border (2px scaled in
-   accent-line); the active underline is an inset box-shadow, i.e.
-   paint-only, so active and inactive buttons keep identical
-   height/margin/padding and the digits cannot shift. */
+/* No underline: indication is the pill highlight around the number.
+   Every button keeps identical height/margin/padding; only paint
+   (background/colour/weight) differs by state, so digits never shift.
+   Occupied (has a window, not active): bold + full-strength text.
+   Active: accent pill highlight at normal weight (rule order below
+   lets .active win over .occupied when switching to that workspace).
+   Ghosts share these rules, so their metrics mirror too. */
 #workspaces button {
     background: transparent;
     border: none;
     border-bottom: 1px solid transparent;
-    box-shadow: inset 0 -1px transparent;
     border-radius: 8px;
     min-width: 14px;
     padding: 0 4px;
     color: rgba(248, 248, 242, 0.82);
     font-weight: normal;
     transition: all 0.2s,
-                box-shadow 0.25s cubic-bezier(0.05, 0.9, 0.1, 1.0);
+                background-color 0.25s cubic-bezier(0.05, 0.9, 0.1, 1.0);
 }
 
 /* Restore the original breathing room at the ends of the capsule. */
@@ -78,11 +80,15 @@ window#waybar > box {
     color: #f8f8f2;
 }
 
+#workspaces button.occupied {
+    color: #f8f8f2;
+    font-weight: 700;
+}
+
 #workspaces button.active {
     background-color: alpha(@accent_color, 0.10);
     color: @accent_color;
-    box-shadow: inset 0 -1px @accent_color;
-    font-weight: 700;
+    font-weight: normal;
 }
 
 /* At the ends the indicator runs to the capsule wall and takes its curve
@@ -228,5 +234,4 @@ window#waybar > box {
     color: transparent;
     background-color: transparent;
     border-color: transparent;
-    box-shadow: none;
 }
