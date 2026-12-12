@@ -47,17 +47,22 @@ window#waybar > box {
     padding: 0;
 }
 
+/* All buttons reserve the same 1px bottom border (2px scaled in
+   accent-line); the active underline is an inset box-shadow, i.e.
+   paint-only, so active and inactive buttons keep identical
+   height/margin/padding and the digits cannot shift. */
 #workspaces button {
     background: transparent;
     border: none;
     border-bottom: 1px solid transparent;
+    box-shadow: inset 0 -1px transparent;
     border-radius: 8px;
     min-width: 14px;
     padding: 0 4px;
     color: rgba(248, 248, 242, 0.82);
     font-weight: normal;
     transition: all 0.2s,
-                border-bottom-color 0.25s cubic-bezier(0.05, 0.9, 0.1, 1.0);
+                box-shadow 0.25s cubic-bezier(0.05, 0.9, 0.1, 1.0);
 }
 
 /* Restore the original breathing room at the ends of the capsule. */
@@ -76,7 +81,7 @@ window#waybar > box {
 #workspaces button.active {
     background-color: alpha(@accent_color, 0.10);
     color: @accent_color;
-    border-bottom-color: @accent_color;
+    box-shadow: inset 0 -1px @accent_color;
     font-weight: 700;
 }
 
@@ -223,4 +228,5 @@ window#waybar > box {
     color: transparent;
     background-color: transparent;
     border-color: transparent;
+    box-shadow: none;
 }
