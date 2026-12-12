@@ -19,19 +19,26 @@ CHOICE="$(printf '%s\n' \
 # Strip the leading glyph (and surrounding spaces) to recover the action label.
 ACTION="${CHOICE#*   }"
 
-run_loginctl() {
-    local out rc
-    out="$(loginctl "$@" 2>&1)"; rc=$?
-    if (( rc != 0 )); then
-        notify-send --urgency=critical "Power menu" "Could not run loginctl $*: $out" 2>/dev/null || true
-    fi
-}
-
+# System actions use systemctl, not loginctl: systemd 262's loginctl has
+# no system verbs (suspend/poweroff/reboot removed — "Unknown command
+# verb"), while logind authorization for them here is allow/yes.
 case "$ACTION" in
   Lock)         exec cachy-lock ;;
-  Suspend)      run_loginctl suspend ;;
-  Reboot)       run_loginctl reboot ;;
-  "Power off")  run_loginctl poweroff ;;
+  Suspend)
+    out="$(systemctl suspend 2>&1)"; rc=$?
+    if (( rc != 0 )); then
+        notify-send --urgency=critical "Power menu" "Could not suspend: $out" 2>/dev/null || true
+    fi ;;
+  Reboot)
+    out="$(systemctl reboot 2>&1)"; rc=$?
+    if (( rc != 0 )); then
+        notify-send --urgency=critical "Power menu" "Could not reboot: $out" 2>/dev/null || true
+    fi ;;
+  "Power off")
+    out="$(systemctl poweroff 2>&1)"; rc=$?
+    if (( rc != 0 )); then
+        notify-send --urgency=critical "Power menu" "Could not power off: $out" 2>/dev/null || true
+    fi ;;
   "Log out")    exec cachy-hyprctl dispatch 'hl.dsp.exit()' ;;
   *)
     # Fuzzel exited without a selection: nothing to do.
