@@ -703,12 +703,9 @@ install_packages() {
 }
 
 install_optional_gtk_themes() {
-    # pacman -Q is the single source of truth for what is installed. An AUR
-    # helper still resolves AUR metadata (and checks upstream for -git
-    # themes) even with --needed, so never hand it a theme that is already
-    # installed: on `kox update` that was a slow, pointless rebuild check
-    # on every run. Installed themes are skipped; only missing ones are
-    # passed to the helper, in one batched call.
+    # pacman -Q is the source of truth: skip installed themes. An AUR helper
+    # still resolves metadata even with --needed, which made `kox update`
+    # slow. Only missing themes go to the helper, in one batched call.
     local pkg
     local missing=()
     for pkg in "${PACKAGES_AUR_GTK[@]}"; do
@@ -796,17 +793,11 @@ backup_existing_configs() {
     fi
 }
 
-# Deploy a directory tree without ever leaving a destination file missing.
-#
-# `cp -aT --remove-destination` unlinks each destination before recreating it.
-# Hyprland watches its Lua config and reloads when a file changes; a reload
-# landing in that gap cleared the keybind registry, failed to reopen
-# hyprland.lua, and tripped Emergency Mode during `kox update`.
-#
-# Stage a complete copy inside the destination (same filesystem, even when
-# ~/.config is a symlink), then rename each staged entry over its target.
-# rename(2) is atomic, so a watcher always sees either the old inode or the
-# new one -- never a missing path.
+# Deploy a directory tree atomically: stage a copy inside the destination
+# (same filesystem, even when ~/.config is a symlink), then rename each entry
+# over its target. rename(2) is atomic, so a watcher never sees a missing path.
+# cp -aT --remove-destination unlinks first and tripped Emergency Mode during
+# a Hyprland reload.
 deploy_tree() {
     local src="$1" dst="$2" label="$3"
     local stage="" rel entry
@@ -1322,17 +1313,11 @@ ensure_autologin_block() {
 emit_autologin_block() {
     printf '\n%s\n' "$AUTOLOGIN_BEGIN"
     cat <<'EOF'
-# KOX OS - start the Wayland session automatically at login.
-# Fires only when: it is a real login on tty1 ($(tty) is /dev/tty1, so
-# terminal emulators and SSH can never trigger this), no Wayland/X display
-# is already set, Hyprland is installed, and KOX_NO_SESSION is unset
-# (export KOX_NO_SESSION=1 for a plain console login on tty1).
-# A fresh TTY login carries almost no session environment. Export it before
-# the compositor starts, or portals, D-Bus activation and Firefox come up
-# without a runtime directory or a Wayland session type (black screen /
-# apps that never appear).
-# exec replaces the login shell: quitting Hyprland drops back to the TTY
-# login prompt, and tty2..6 always remain plain consoles.
+# KOX OS - start the Wayland session automatically on tty1 logins.
+# Skipped for SSH/terminals, an existing display, or KOX_NO_SESSION=1.
+# Export the session environment first: a fresh TTY login has almost none,
+# and portals, D-Bus and Firefox break without it.
+# exec replaces the login shell, so quitting Hyprland returns to the prompt.
 if [[ "$(tty)" == "/dev/tty1" ]] \
    && [[ -z "$WAYLAND_DISPLAY" && -z "$DISPLAY" ]] \
    && [[ -z "$KOX_NO_SESSION" ]] \
