@@ -17,7 +17,7 @@ same keys + same effect · **approx** = same keys, stock-tool substitute ·
 | Super+Shift+Alt+B → private | Super+Shift+Alt+B → incognito | `brave-origin --incognito` | exact |
 | Super+Shift+N → Neovim | Super+Shift+N → micro | `kitty -e micro` | approx |
 | Super+Ctrl+T → activity | Super+Ctrl+T → btop | `kitty -e btop` | approx |
-| Tmux/Herdr/Spotify/Docker/Signal/Obsidian/1Password/webapps/AI | — | — | omitted (apps not installed; out of scope by design) |
+| Tmux/Herdr/Spotify/Docker/Signal/Obsidian/1Password/webapps | — | — | omitted (apps not installed; out of scope by design) |
 
 ## Menus / system
 
@@ -31,7 +31,7 @@ same keys + same effect · **approx** = same keys, stock-tool substitute ·
 | Super+Ctrl+Shift+Space → theme menu | same | `cachy-theme` (GTK + border + waybar accent + wallpaper, live) | approx |
 | Super+Ctrl+Space → wallpaper menu | same | `cachy-wallpaper` (user dir + CachyOS stock, persisted) | approx |
 | — (extra) | Super+Ctrl+Shift+C → cursor menu | `cachy-cursor` (live via hyprctl setcursor + gsettings) | extra |
-| Audio/Bluetooth/Wifi/Display/Power panels, emoji, transcode, AI agent, reminders, notices | — | — | omitted (Omarchy-shell-specific; no equivalents installed) |
+| Audio/Bluetooth/Wifi/Display/Power panels, emoji, transcode, reminders, notices | — | — | omitted (Omarchy-shell-specific; no equivalents installed) |
 
 ## Navigation / tiling
 

@@ -1,8 +1,8 @@
-# AGENTS.md — KOX OS Master Context
+# ARCHITECTURE.md — KOX OS Master Context
 
-**Read this entire file before changing anything.** It is the persistent brief for OpenCode and any engineer working on KOX OS. When this document and the live system disagree, treat the repo as the source of truth and the live system as the symptom: investigate both before overwriting either.
+**Read this entire file before changing anything.** It is the persistent brief for any engineer working on KOX OS. When this document and the live system disagree, treat the repo as the source of truth and the live system as the symptom: investigate both before overwriting either.
 
-Last updated: **2026-11-28**. Migration baseline: **`b859001`**; verify current HEAD with `git log`.
+Last updated: **2026-12-12**. Migration baseline: **`b859001`**; verify current HEAD with `git log`.
 
 ---
 
@@ -95,7 +95,7 @@ These are hard constraints. Breaking one is a regression even if the feature “
 
 ```text
 KOX-OS/
-├── AGENTS.md                     ← this file
+├── ARCHITECTURE.md               ← this file
 ├── README.md                     user-facing overview
 ├── bar-styles/                   kox-bar curated templates (minimal/dense/floating/accent-line)
 ├── OMARCHY_HOTKEY_MAPPING.md     Omarchy → KOX keybind mapping reference
@@ -396,7 +396,7 @@ kox update
 | Branch | Owns |
 | --- | --- |
 | `main` | the shared desktop **and** the OpenRC baseline — this is what Artix deploys |
-| `arch-port` | `main` plus the Arch/CachyOS extras: the Plymouth theme (`plymouth/themes/kox`, `scripts/remove-plymouth.sh`) and `scripts/kox-ai-fallback.sh` |
+| `arch-port` | `main` plus the Arch/CachyOS extras: the Plymouth theme (`plymouth/themes/kox`, `scripts/remove-plymouth.sh`) |
 
 `main` must stay strictly OpenRC-compatible. Its `install.sh` is identical to `arch-port`'s: the `systemctl` calls sit behind `$INIT_SYSTEM == systemd` guards with OpenRC `rc-update` branches, so nothing Arch-only may be merged into `main` beyond the shared UI.
 
@@ -597,13 +597,12 @@ Current baseline (verify with `git log`):
 - Latest commits:
   - `b859001` — Fix: ship cachy-screenrecord-status companion script
   - `9ebea09` … `74c877f` — panel/widget polish: Material icons, hover fills, accent resolution, ghost-hover fix
-  - `fb75b22` — Docs: add AGENTS.md master context
   - `2408f6b` — Preserve saved wallpaper during theme restore
 - The NVMe repo was clean at the migration baseline; the NVMe is unmounted and ready to boot.
 - Live code matches the repo. The only live differences are the five appearance-generated files (fuzzel, hyprpaper, kitty, mako, theme-accent) that carry the current theme.
 - NVMe appearance: `tokyonight`, accent `#7aa2f7`, wallpaper `dark-batman-noir.jpg`, cursor `macOS-White`, `ui-scale=10`.
 - Ndot lockscreen fonts are installed at `~/.local/share/fonts/ndot/` and visible to fontconfig.
-- SATA is being wiped for Arch. Its KOX state, legacy scripts and OpenCode history are archived under `~/Documents/KOX-OS/`.
+- SATA is being wiped for Arch. Its KOX state, legacy scripts and editor history are archived under `~/Documents/KOX-OS/`.
 
 ### Pending NVMe boot verification
 
@@ -626,7 +625,7 @@ Then confirm:
 ### Reports and artifacts
 
 - Latest written report: `~/Documents/KOX-OS/KOX-OS-Report-2026-11-22.md`
-- Migration archive: `~/Documents/KOX-OS/` — README, SATA KOX state, legacy scripts, OpenCode history, package list and checksums.
+- Migration archive: `~/Documents/KOX-OS/` — README, SATA KOX state, legacy scripts, editor history, package list and checksums.
 - Emergency Mode diagnosis: `~/Documents/KOX-OS/Panic.md`
 - A copy of the latest report is also at `~/Documents/ved/KOX-OS-Report-2026-11-22.md`.
 
@@ -667,12 +666,14 @@ A change is done only when:
 
 ---
 
-## 12. Copy-paste bootstrap prompt
+## 12. Contributor quick start
 
-If this file is not auto-loaded, paste this at the start of a session:
+New to the repo? Read this file in full, then:
 
-```text
-You are the lead engineer for KOX OS, working in ~/KOX-OS on the NVMe development machine (Artix Linux OpenRC, Hyprland Lua, user ved). Read ~/KOX-OS/AGENTS.md in full before doing anything. It contains the architecture, hard constraints, state files, deployment rules, testing matrix and recovery playbook.
+1. `git status -sb` must be clean before you start.
+2. Make the change in the repo, never only in `~/.config` or `~/.local/bin`.
+3. Run the checks in §8 that match your change.
+4. Deploy with `kox update` or `KOX_ASSUME_DEFAULTS=1 bash install.sh`.
+5. Commit atomically (`Fix:` / `Feat:` / `Chore:`) and push to `origin main`.
 
-Rules: edit the repo, never only the live config; never use cp -aT --remove-destination; preserve live-only state (theme, accent, wallpaper, cursor, ui-scale); keep the rescue bind contract; dual init — OpenRC on the NVMe, systemd on the Arch/CachyOS SATA machine, detect instead of hard-coding; no new Waybar polling loops; do not reboot or repartition without asking. Verify with bash -n, Hyprland --verify-config, hyprctl reload/configerrors, and kox doctor. Commit atomically and push to origin main. Report exactly what changed, what you verified, and what still needs a boot.
-```
+Hard rules in one line: edit the repo; never use `cp -aT --remove-destination`; preserve live-only state (theme, accent, wallpaper, cursor, ui-scale); keep the rescue bind contract; support both init systems by detection; no new Waybar polling loops; do not reboot or repartition without asking.

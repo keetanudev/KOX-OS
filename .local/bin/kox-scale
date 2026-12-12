@@ -462,7 +462,7 @@ apply() {
     fi
 
     # One-shot scale-change confirmation (event-driven; no new daemon, no
-    # polling — AGENTS §3.2): exactly one transient notification when the
+    # polling — ARCHITECTURE §3.2): exactly one transient notification when the
     # stored scale genuinely changed AND at least one consumer leg changed
     # with it. The boot path (KOX_SCALE_BOOT=1 kox-scale apply) re-applies
     # the stored scale, so prev == target there and this never fires; the
