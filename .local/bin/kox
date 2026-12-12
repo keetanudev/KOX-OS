@@ -260,7 +260,7 @@ cmd_help() {
     help_row "theme <name>" "set accent directly (pink, blue, or rice theme)"
     help_row wallpaper "open the visual wallpaper picker (Hyprpaper)"
     help_row "wallpaper --restore" "re-apply the saved wallpaper"
-    help_row bar "open the bar-style picker (stub)"
+    help_row bar "pick a bar style (minimal/dense/floating/accent-line); --restore re-renders"
     help_row cursor "open the cursor theme picker (fuzzel)"
 
     printf '\n  %sSESSION%s\n' "$CYAN" "$RESET"

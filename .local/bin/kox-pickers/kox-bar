@@ -1,26 +1,67 @@
 #!/usr/bin/env bash
-# kox-bar: KOX OS bar-style selector — STUB.
+# kox-bar: KOX OS bar-style selector.
 #
-# Same architecture as the other kox pickers (coverflow + fuzzel fallback),
-# pointed at the KOX styles directory. The apply side is intentionally not
-# implemented yet: selecting a style records the choice only.
+# Same architecture as the other kox pickers (coverflow + fuzzel fallback,
+# state file + --restore re-apply after a dotfile deploy, notify(),
+# kox-coverflow IPC: env in, /tmp result out).
 #
-# Style contract (inherited from the rice's cachy-bar):
+# RENDERING MODEL — (a) full ownership. The active style's templates fully
+# own ~/.config/waybar/config.jsonc + style.css. kox-bar renders
+#   ~/.local/share/kox/bar-styles/<name>/config.template
+#   ~/.local/share/kox/bar-styles/<name>/style.template.css
+# with live token substitution, writes temp files in the target directory
+# and `mv -f`s them over the live files (rename(2) atomicity, same as
+# deploy_tree), and only then hot-reloads Waybar with SIGUSR2 (`pkill
+# -USR2 -x waybar`; plain process per AGENTS §5.2 — never a bar restart,
+# never kox-waybar-autostart, no watcher/daemon/polling). Re-applying
+# re-renders from the saved style; `kox update` calls `kox-bar --restore`.
+#
+# Ownership split with kox-scale: kox-bar owns the *style*; kox-scale owns
+# scale-dependent *values*. All size tokens are rendered from kox-scale
+# (never hardcoded px); kox-scale keeps patching `"height"` in
+# config.jsonc, `window#waybar font-size`, and `theme-scale.css`, and
+# kox-theme keeps `theme-accent.css`. The shipped styles render back to
+# those generated files; repo ships canonical minimal == rendered output.
+#
+# Tokens (single substitution pass; rendered for every style):
+#   __BAR_HEIGHT__   current scaled Waybar bar height  ← kox-scale
+#   __FONT_SIZE__    current scaled Waybar body font   ← kox-scale
+#   __ACCENT__       current @accent_color             ← theme-accent.css
+#   __SCALE__        current ui-scale integer          ← kox-scale (9-20)
+#
+# Style contract:
 #   ~/.local/share/kox/bar-styles/<name>/config.template       Waybar JSONC
 #   ~/.local/share/kox/bar-styles/<name>/style.template.css    stylesheet
 #   ~/.local/share/kox/bar-styles/<name>/preview (optional)    mockup hints
 #
-# TODO (next milestone): template rendering (__BAR_HEIGHT__ substitution,
-# kox-scale ownership of sizes) + waybar hot reload (SIGUSR2 — plain
-# process, per Agents.md; the rice's systemd unit must NOT be ported).
+# Ghost-notch contract (AGENTS §5.2): every real module keeps its matching
+# invisible ghost with identical metrics; clock stays dead-centre. No
+# modules added or removed; no reordering. Curated styles: minimal
+# (reproduces the shipped bar exactly; default), dense, floating,
+# accent-line.
+#
+# State: ~/.config/kox/pickers/bar  (style name; "minimal" when unset)
 #
 # Usage: kox-bar [--restore | <style-name>]
 set -u
 
 STATE_DIR="$HOME/.config/kox/pickers"
-STATE="$STATE_DIR/bar-style"
+STATE="$STATE_DIR/bar"
 STYLES_DIR="$HOME/.local/share/kox/bar-styles"
+WAYBAR_DIR="$HOME/.config/waybar"
+CONFIG_TARGET="$WAYBAR_DIR/config.jsonc"
+STYLE_TARGET="$WAYBAR_DIR/style.css"
+ACCENT_CSS="$WAYBAR_DIR/theme-accent.css"
 COVERFLOW="$HOME/.local/bin/kox-pickers/kox-coverflow"
+CACHE="$HOME/.cache/kox/pickers"
+MINIMAL="minimal"
+
+if [[ -x "$HOME/.local/bin/kox-scale" ]]; then
+  KOX_SCALE="$HOME/.local/bin/kox-scale"
+else
+  KOX_SCALE="kox-scale"
+fi
+
 mkdir -p "$STATE_DIR" "$STYLES_DIR"
 
 notify() { notify-send "Bar" "$1" 2>/dev/null || true; }
@@ -30,45 +71,360 @@ list_styles() {
   for dir in "$STYLES_DIR"/*/; do
     [[ -d "$dir" ]] || continue
     name="${dir%/}"; name="${name##*/}"
-    # A style is only listed once it can actually be applied later.
     [[ -f "$dir/config.template" && -f "$dir/style.template.css" ]] && printf '%s\n' "$name"
   done
 }
 
-apply() { # stub: record the choice, no rendering yet
-  printf '%s\n' "$1" > "$STATE"
-  notify "$1 recorded (apply pipeline not implemented yet — stub)"
+style_available() { # $1 = name (safe slug), templates readable
+  [[ "$1" =~ ^[a-zA-Z0-9._-]+$ ]] || return 1
+  [[ "$1" != "." && "$1" != ".." ]] || return 1
+  [[ -r "$STYLES_DIR/$1/config.template" && -r "$STYLES_DIR/$1/style.template.css" ]]
 }
 
+saved_style() {
+  local name=""
+  [[ -r "$STATE" ]] && read -r name < "$STATE" || true
+  [[ -n "$name" ]] || name="$MINIMAL"
+  printf '%s\n' "$name"
+}
+
+# ---- live values (kox-scale + kox-theme own these; we read, never set) --
+
+read_accent() { # current @accent_color from theme-accent.css
+  local accent=""
+  if [[ -r "$ACCENT_CSS" ]]; then
+    accent="$(sed -nE \
+      's/^[[:space:]]*@define-color[[:space:]]+accent_color[[:space:]]+(#[0-9a-fA-F]{6});.*/\1/p' \
+      "$ACCENT_CSS" 2>/dev/null | head -n 1)"
+  fi
+  [[ "$accent" =~ ^#[0-9a-fA-F]{6}$ ]] || accent="#2ec4b6"  # shipped default
+  printf '%s\n' "$accent"
+}
+
+render_tokens() { # emit KEY=VALUE lines for the renderer
+  local scale_info bar_height font_size scale
+  scale_info="$("$KOX_SCALE" current 2>/dev/null || true)"
+
+  scale="$(printf '%s\n' "$scale_info" |
+    sed -n 's/^UI scale: \([0-9]\{1,\}\).*/\1/p' | head -n 1)"
+  bar_height="$(printf '%s\n' "$scale_info" |
+    sed -n 's/^  Waybar:  body [0-9]\{1,\}px, bar height \([0-9]\{1,\}\)px.*/\1/p' | head -n 1)"
+  font_size="$(printf '%s\n' "$scale_info" |
+    sed -n 's/^  Waybar:  body \([0-9]\{1,\}\)px, bar height [0-9]\{1,\}px.*/\1/p' | head -n 1)"
+
+  if [[ ! "$scale" =~ ^[0-9]+$ ]]; then
+    printf 'kox-bar: cannot read ui-scale from kox-scale current\n' >&2
+    return 1
+  fi
+  if [[ ! "$bar_height" =~ ^[0-9]+$ || ! "$font_size" =~ ^[0-9]+$ ]]; then
+    printf 'kox-bar: cannot read Waybar scale values from kox-scale current\n' >&2
+    return 1
+  fi
+
+  printf '__BAR_HEIGHT__=%s\n' "$bar_height"
+  printf '__FONT_SIZE__=%s\n' "$font_size"
+  printf '__ACCENT__=%s\n' "$(read_accent)"
+  printf '__SCALE__=%s\n' "$scale"
+}
+
+apply() { # $1 = style name
+  local name="$1"
+  local style_dir="$STYLES_DIR/$name"
+
+  if ! style_available "$name"; then
+    notify "Unknown bar style: $name"
+    printf 'kox-bar: unknown bar style: %s\n' "$name" >&2
+    printf 'kox-bar: available styles:\n' >&2
+    list_styles | sed 's/^/  /' >&2 || true
+    return 1
+  fi
+
+  mkdir -p "$WAYBAR_DIR"
+
+  local key value
+  local bar_height="" font_size="" accent="" scale=""
+  while IFS='=' read -r key value; do
+    case "$key" in
+      __BAR_HEIGHT__) bar_height="$value" ;;
+      __FONT_SIZE__)  font_size="$value" ;;
+      __ACCENT__)     accent="$value" ;;
+      __SCALE__)      scale="$value" ;;
+    esac
+  done < <(render_tokens) || true
+
+  if [[ -z "$bar_height" || -z "$font_size" || -z "$accent" || -z "$scale" ]]; then
+    # render_tokens already printed the precise reason.
+    notify "Could not read kox-scale values; $name not applied"
+    return 1
+  fi
+
+  # Render BOTH outputs to temp files in the TARGET directory (same
+  # filesystem); nothing live is touched until both are complete.
+  local tmp_config tmp_style
+  tmp_config="$(mktemp "$WAYBAR_DIR/.kox-bar-config.XXXXXX")" || {
+    notify "mktemp failed for config"; return 1; }
+  tmp_style="$(mktemp "$WAYBAR_DIR/.kox-bar-style.XXXXXX")" || {
+    rm -f "$tmp_config"; notify "mktemp failed for style"; return 1; }
+
+  local rendered_ok=0
+  KOX_RENDER_BAR_HEIGHT="$bar_height" \
+  KOX_RENDER_FONT_SIZE="$font_size" \
+  KOX_RENDER_ACCENT="$accent" \
+  KOX_RENDER_SCALE="$scale" \
+    python3 - "$style_dir/config.template" "$tmp_config" "$style_dir/style.template.css" "$tmp_style" <<'PYEOF'
+import os
+import sys
+
+tokens = {
+    "__BAR_HEIGHT__": os.environ["KOX_RENDER_BAR_HEIGHT"],
+    "__FONT_SIZE__": os.environ["KOX_RENDER_FONT_SIZE"],
+    "__ACCENT__": os.environ["KOX_RENDER_ACCENT"],
+    "__SCALE__": os.environ["KOX_RENDER_SCALE"],
+}
+
+def render(template_path, out_path):
+    with open(template_path, encoding="utf-8") as fh:
+        text = fh.read()
+    # Single substitution pass per token; replace() replaces all occurrences.
+    for key, value in tokens.items():
+        text = text.replace(key, value)
+    for key in tokens:
+        if key in text:
+            raise SystemExit("kox-bar: unsubstituted token %s in %s" % (key, template_path))
+    with open(out_path, "w", encoding="utf-8") as fh:
+        fh.write(text)
+
+render(sys.argv[1], sys.argv[2])
+render(sys.argv[3], sys.argv[4])
+PYEOF
+  rendered_ok=$?
+
+  if (( rendered_ok != 0 )); then
+    rm -f "$tmp_config" "$tmp_style"
+    notify "Template rendering failed for $name; live bar untouched"
+    return 1
+  fi
+
+  # Modes match the live 644 configs (preserve any existing mode first).
+  if [[ -e "$CONFIG_TARGET" ]]; then
+    chmod --reference="$CONFIG_TARGET" "$tmp_config" 2>/dev/null || chmod 644 "$tmp_config"
+  else
+    chmod 644 "$tmp_config"
+  fi
+  if [[ -e "$STYLE_TARGET" ]]; then
+    chmod --reference="$STYLE_TARGET" "$tmp_style" 2>/dev/null || chmod 644 "$tmp_style"
+  else
+    chmod 644 "$tmp_style"
+  fi
+
+  # Atomic swap: rename(2) over each target; both complete BEFORE reload.
+  if ! mv -f "$tmp_config" "$CONFIG_TARGET"; then
+    rm -f "$tmp_config" "$tmp_style"
+    notify "Could not swap $CONFIG_TARGET; bar untouched"
+    return 1
+  fi
+  if ! mv -f "$tmp_style" "$STYLE_TARGET"; then
+    rm -f "$tmp_style"
+    notify "Could not swap $STYLE_TARGET"
+    return 1
+  fi
+
+  # Persist the choice only after both files are in place.
+  local state_tmp
+  state_tmp="$(mktemp "$STATE_DIR/.bar.XXXXXX")" && {
+    printf '%s\n' "$name" > "$state_tmp"
+    chmod 644 "$state_tmp" 2>/dev/null || true
+    mv -f "$state_tmp" "$STATE"
+  } || printf '%s\n' "$name" > "$STATE"
+
+  # Hot reload AFTER both files are swapped. Never restart the bar.
+  pkill -USR2 -x waybar 2>/dev/null || true
+
+  notify "$name applied"
+  printf 'Bar style: %s (rendered %s + %s; SIGUSR2 reload)\n' \
+    "$name" "$CONFIG_TARGET" "$STYLE_TARGET"
+}
+
+# ---------------------------------------------------------------- restore -
 if [[ "${1:-}" == "--restore" ]]; then
+  SAVED="$(saved_style)"
+  if style_available "$SAVED"; then
+    apply "$SAVED"
+    exit $?
+  fi
+  # Unknown/removed style: fall back to shipped default rather than leave
+  # a half-rendered bar; repo ships `minimal`.
+  printf 'kox-bar: saved style %s unavailable; rendering %s\n' \
+    "$SAVED" "$MINIMAL" >&2
+  if style_available "$MINIMAL"; then
+    apply "$MINIMAL"
+    exit $?
+  fi
+  # No styles staged at all: leave the deployed (shipped minimal) bar.
   exit 0
 fi
 
 if [[ $# -ge 1 ]]; then
   apply "$1"
-  exit 0
+  exit $?
 fi
 
-CURRENT="$(cat "$STATE" 2>/dev/null)"
+# ----------------------------------------------------------------- picker -
+CURRENT="$(saved_style)"
+
 NAMES=()
 while IFS= read -r name; do NAMES+=("$name"); done < <(list_styles)
-[[ ${#NAMES[@]} -eq 0 ]] && { notify "No bar styles in $STYLES_DIR (stub)"; exit 1; }
+if [[ ${#NAMES[@]} -eq 0 ]]; then
+  notify "No bar styles in $STYLES_DIR"
+  printf 'kox-bar: no bar styles in %s\n' "$STYLES_DIR" >&2
+  exit 1
+fi
 
 INIT=0
 for i in "${!NAMES[@]}"; do [[ "${NAMES[$i]}" == "$CURRENT" ]] && { INIT=$i; break; }; done
 
+# Preview cards (one per style; never a blank row). ffmpeg-composited
+# mockups in the kox-theme card() spirit; per-style accent swatch when
+# ffmpeg is absent. An optional shipped `preview` hint in the style dir
+# is carried through when it is a readable image.
+HAVE_FFMPEG=0
+command -v ffmpeg >/dev/null 2>&1 && HAVE_FFMPEG=1
+mkdir -p "$CACHE/bar-styles"
+
+ACCENT="$(read_accent)"
+
+card() { # $1 = style name → preview image path (may be "")
+  local name="$1"
+  local acc="${ACCENT#\#}"
+  local dst="$CACHE/bar-styles/${name}.png"
+  local style_dir="$STYLES_DIR/$name"
+
+  # A shipped, readable preview *image* wins (plain-text hints are ignored).
+  if [[ -r "$style_dir/preview" ]]; then
+    local first
+    first="$(head -c 4 "$style_dir/preview" 2>/dev/null || true)"
+    case "$first" in
+      *$'\x89'PNG*|*GIF*|*$'\xff'$'\xd8'*|*'<svg'*|*'<?xm'*)
+        printf '%s\n' "$style_dir/preview"; return 0 ;;
+    esac
+    if [[ "$style_dir/preview" =~ \.(png|jpe?g|svg|webp)$ ]]; then
+      printf '%s\n' "$style_dir/preview"; return 0
+    fi
+  fi
+
+  if (( ! HAVE_FFMPEG )); then
+    # Dependency-light accent swatch (PPM); Qt renders it; row never blank.
+    local ppm="$CACHE/bar-styles/${name}.ppm"
+    python3 - "$ppm" "$ACCENT" <<'PYEOF'
+import sys
+out, accent = sys.argv[1], sys.argv[2].lstrip("#")
+try:
+    r = int(accent[0:2], 16); g = int(accent[2:4], 16); b = int(accent[4:6], 16)
+except ValueError:
+    r = g = b = 128
+w, h = 480, 300
+with open(out, "w") as fh:
+    fh.write("P3\n%d %d\n255\n" % (w, h))
+    base = (26, 27, 32)
+    accent_px = (r, g, b)
+    for y in range(h):
+        row = []
+        for x in range(w):
+            inside = 140 <= x < 340 and 110 <= y < 190
+            row.append("%d %d %d" % (accent_px if inside else base))
+        fh.write(" ".join(row) + "\n")
+PYEOF
+    [[ -s "$ppm" ]] && { printf '%s\n' "$ppm"; return 0; }
+    printf '%s\n' ""; return 0
+  fi
+
+  local vf="drawbox=x=140:y=110:w=200:h=80:t=fill:color=0x${acc}"
+  case "$name" in
+    dense)      vf="drawbox=x=150:y=115:w=180:h=70:t=fill:color=0x${acc}" ;;
+    floating)   vf="drawbox=x=120:y=90:w=240:h=120:t=3:color=0x${acc},drawbox=x=130:y=100:w=220:h=100:t=fill:color=0x1C1E27" ;;
+    accent-line) vf="drawbox=x=140:y=180:w=200:h=6:t=fill:color=0x${acc}" ;;
+    minimal)    vf="drawbox=x=140:y=110:w=200:h=80:t=fill:color=0x1C1E27,drawbox=x=140:y=110:w=200:h=80:t=3:color=0x${acc},drawbox=x=140:y=110:w=200:h=12:t=fill:color=0x${acc}" ;;
+  esac
+
+  ffmpeg -y -loglevel error -f lavfi -i "color=c=0x1C1E27:s=480x300" \
+    -vf "$vf" -frames:v 1 "$dst" 2>/dev/null \
+    && { printf '%s\n' "$dst"; return 0; }
+
+  # ffmpeg failure → accent swatch on dark base, still never blank.
+  ffmpeg -y -loglevel error -f lavfi -i "color=c=0x1C1E27:s=480x300" \
+    -vf "drawbox=x=140:y=110:w=200:h=80:t=fill:color=0x${acc}" \
+    -frames:v 1 "$dst" 2>/dev/null \
+    && { printf '%s\n' "$dst"; return 0; }
+  printf '%s\n' ""   # QML still renders the per-card accent rim.
+}
+
+# hex2hls bucket for the picker's color dots (stdlib python; same
+# thresholds as kox-theme's bucket_hex; accent hex is the source).
+bucket_hex() {
+  python3 - "$1" <<'EOF'
+import colorsys, sys
+h = sys.argv[1].lstrip('#')
+try:
+    r, g, b = (int(h[i:i+2], 16) / 255.0 for i in (0, 2, 4))
+except (ValueError, IndexError):
+    print("gray"); sys.exit(0)
+hh, ll, ss = colorsys.rgb_to_hls(r, g, b)
+deg = hh * 360.0
+if ss < 0.16 or ll < 0.12:
+    print("gray")
+elif deg < 12 or deg >= 345:
+    print("red")
+elif deg < 40:
+    print("orange")
+elif deg < 68:
+    print("yellow")
+elif deg < 168:
+    print("green")
+elif deg < 258:
+    print("blue")
+elif deg < 292:
+    print("purple")
+else:
+    print("pink")
+EOF
+}
+
+BUCKET="$(bucket_hex "$ACCENT")"
+
 if command -v quickshell >/dev/null 2>&1; then
-  JSON="$(python3 -c 'import sys,json; print(json.dumps([{"label":n,"image":""} for n in sys.stdin.read().split()]))' <<< "${NAMES[*]}")"
-  if IDX="$(KOX_CF_COLORFILTER=0 "$COVERFLOW" 'Bar' "$INIT" "$JSON")"; then
-    [[ "$IDX" =~ ^[0-9]+$ ]] && (( IDX < ${#NAMES[@]} )) && { apply "${NAMES[$IDX]}"; exit 0; }
+  IMAGES=(); BUCKETS=(); ACCENTS=()
+  for name in "${NAMES[@]}"; do
+    IMAGES+=("$(card "$name")")
+    BUCKETS+=("$BUCKET")
+    ACCENTS+=("$ACCENT")
+  done
+
+  JSON="$(for i in "${!NAMES[@]}"; do
+    printf '%s\t%s\t%s\t%s\n' "${NAMES[$i]}" "${IMAGES[$i]}" "${BUCKETS[$i]}" "${ACCENTS[$i]}"
+  done |
+    python3 -c 'import sys,json; print(json.dumps([{"label":l,"image":p,"bucket":b,"accent":a} for l,p,b,a in (ln.rstrip("\n").split("\t") for ln in sys.stdin)]))')"
+
+  if IDX="$("$COVERFLOW" 'Bar' "$INIT" "$JSON")"; then
+    [[ "$IDX" =~ ^[0-9]+$ ]] && (( IDX < ${#NAMES[@]} )) && {
+      apply "${NAMES[$IDX]}"; exit $?; }
+    exit 0
   else
     CF_STATUS=$?
     (( CF_STATUS == 2 )) && exit 0
   fi
+  # Quickshell installed but the QML run failed: fall through to fuzzel.
 fi
 
-# Fallback: plain fuzzel (no cards in the stub — mockup rendering arrives
-# with the real apply pipeline).
-CHOICE="$(printf '%s\n' "${NAMES[@]}" | fuzzel --dmenu --prompt 'Bar: ')" || exit 0
-[[ -z "$CHOICE" ]] && exit 0
-apply "$CHOICE"
+# Fallback: plain fuzzel with per-style card icons + active marker.
+CHOICE="$(for i in "${!NAMES[@]}"; do
+  img="$(card "${NAMES[$i]}")"
+  if [[ "${NAMES[$i]}" == "$CURRENT" ]]; then
+    printf '* %s (active)\t%s\n' "${NAMES[$i]}" "$img"
+  else
+    printf '%s\t%s\n' "${NAMES[$i]}" "$img"
+  fi
+done | python3 -c 'import sys; [sys.stdout.buffer.write((p[0] + "\0icon\x1f" + p[1] + "\n").encode()) for ln in sys.stdin for p in [ln.rstrip("\n").split("\t")]]' |
+  fuzzel --dmenu --prompt 'Bar: ')" || exit 0
+NAME="$(printf '%s' "$CHOICE" | sed -E 's/^\* //; s/ \(active\)$//')"
+[[ -z "$NAME" ]] && exit 0
+apply "$NAME"

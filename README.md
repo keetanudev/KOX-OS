@@ -54,7 +54,7 @@ KOX-OS/
 | Accent only | `kox theme pink` / `kox theme blue` (also rice names: dracula, everforest, …) |
 | Visual wallpaper picker | `kox wallpaper` / `SUPER+SHIFT+W` (applies via Hyprpaper) |
 | Cursor theme picker | `kox cursor` / `SUPER+CTRL+SHIFT+C` (fuzzel; `hyprctl setcursor` + gsettings) |
-| Bar style picker (stub) | `kox bar` |
+| Bar style picker (minimal / dense / floating / accent-line) | `kox bar` |
 | Lock the session | `SUPER+CTRL+L` → `kox-lock` |
 | Change UI scale | `kox-scale <9-20>` (also `current`, `reset`, `apply`) |
 | Open a system panel | click the matching bar widget |

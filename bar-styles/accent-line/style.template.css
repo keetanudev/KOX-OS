@@ -1,0 +1,214 @@
+@import url("theme-scale.css");
+@import url("theme-accent.css");
+/* Transparent, ultra-thin bar */
+window#waybar {
+    background: transparent;
+    background-color: transparent;
+    border: none;
+    font-family: "JetBrainsMono Nerd Font";
+
+    color: #f8f8f2;
+}
+
+window#waybar > box {
+    background: transparent;
+    background-color: transparent;
+    padding: 0;
+}
+
+* {
+    min-height: 0;
+    min-width: 0;
+}
+
+/* Centered island; the notch stays put thanks to the ghost modules. */
+.modules-center {
+    background: transparent;
+    border: none;
+    margin: 0;
+    padding: 0;
+}
+
+/* Workspace capsule. Horizontal padding lives on the buttons so the active
+   indicator can bleed all the way to the capsule edge at either end. */
+#workspaces {
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-bottom-color: @accent_color;
+    border-radius: 8px;
+    margin: 2px 10px 2px 0;
+    padding: 0;
+}
+
+#workspaces button {
+    background: transparent;
+    border: none;
+    border-bottom: 1px solid transparent;
+    border-radius: 8px;
+    min-width: 14px;
+    padding: 0 4px;
+    color: #f8f8f2;
+    transition: all 0.2s,
+                border-bottom-color 0.25s cubic-bezier(0.05, 0.9, 0.1, 1.0);
+}
+
+/* Restore the original breathing room at the ends of the capsule. */
+#workspaces button:first-child {
+    padding-left: 12px;
+}
+
+#workspaces button:last-child {
+    padding-right: 12px;
+}
+
+#workspaces button:hover {
+    color: #f8f8f2;
+}
+
+#workspaces button.active {
+    background-color: rgba(255, 255, 255, 0.1);
+    color: #f8f8f2;
+    color: @accent_color;
+    border-bottom-color: @accent_color;
+    font-weight: bold;
+}
+
+/* At the ends the indicator runs to the capsule wall and takes its curve
+   (outer radius 8px minus the 1px border = 7px inner radius). It never
+   rounds the side that faces the other workspaces. */
+#workspaces button.active:first-child {
+    border-top-left-radius: 7px;
+    border-bottom-left-radius: 7px;
+}
+
+#workspaces button.active:last-child {
+    border-top-right-radius: 7px;
+    border-bottom-right-radius: 7px;
+}
+
+#workspaces button.active:hover {
+    background-color: rgba(255, 255, 255, 0.16);
+}
+
+/* Center clock notch */
+#clock {
+    background-color: transparent;
+    font-weight: bold;
+    letter-spacing: 0.5px;
+    margin: 0;
+    padding: 0 16px;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+    border-bottom-left-radius: 8px;
+    border-bottom-right-radius: 8px;
+    border-bottom: 1px solid @accent_color;
+    border-left: 1px solid transparent;
+    border-right: 1px solid transparent;
+}
+
+/* Shared indicator capsule; hairline dividers separate the icons. */
+#custom-wifi,
+#custom-bluetooth,
+#pulseaudio,
+#custom-battery {
+    background-color: transparent;
+    border-top: 1px solid transparent;
+    border-bottom: 1px solid transparent;
+    border-bottom-color: @accent_color;
+    border-radius: 0;
+    margin: 2px 0;
+    padding: 0 7px;
+    transition: background-color 0.15s ease;
+}
+
+#custom-wifi {
+    color: #f8f8f2;
+    margin-left: 10px;
+    padding-left: 7px;
+    border-left: 1px solid transparent;
+    border-top-left-radius: 8px;
+    border-bottom-left-radius: 8px;
+}
+
+#custom-bluetooth,
+#pulseaudio,
+#custom-battery {
+    color: #f8f8f2;
+    /* No border-left: the internal dividers between the wifi/bluetooth/
+       pulse/battery icons read as stray lines inside the pill. The
+       pill's own edges (wifi border-left, battery border-right) remain. */
+}
+
+#custom-battery {
+    padding-right: 8px;
+    border-right: 1px solid transparent;
+    border-top-right-radius: 8px;
+    border-bottom-right-radius: 8px;
+}
+
+/* Match Wi-Fi and Bluetooth labels to the bar scale and compact pill padding. */
+#custom-wifi,
+#custom-bluetooth {
+    font-size: inherit;
+    padding-top: 0;
+    padding-bottom: 0;
+}
+
+#custom-power {
+    color: #f8f8f2;
+    background-color: transparent;
+    border: 1px solid transparent;
+    border-bottom-color: @accent_color;
+    border-radius: 8px;
+    margin: 2px 0 2px 10px;
+    padding: 0 8px;
+    transition: background-color 0.15s ease;
+}
+
+/* Soft hover glow on the interactive pills. */
+#custom-wifi:hover,
+#custom-bluetooth:hover,
+#pulseaudio:hover,
+#custom-battery:hover,
+#custom-power:hover {
+    background-color: rgba(255, 255, 255, 0.07);
+}
+
+/* Invisible width mirrors. Same metrics as their real counterparts (same
+   selectors, so padding/borders still apply) with every color removed, so
+   they only hold space and keep the notch absolutely still. The battery
+   ghost carries the extra 10 px that balances the real wifi module's left
+   margin, putting the notch on the exact screen center. */
+#custom-bluetooth.ghost,
+#custom-bluetooth.ghost:hover,
+#custom-wifi.ghost,
+#custom-wifi.ghost:hover,
+#pulseaudio.ghost,
+#pulseaudio.ghost:hover,
+#custom-battery.ghost,
+#custom-battery.ghost:hover {
+    color: transparent;
+    background-color: transparent;
+    border-color: transparent;
+}
+
+#custom-battery.ghost {
+    margin-right: 1px;
+}
+
+/* Transparent colours alone do not stop GTK from painting the button's
+   hover outline and label. Zero opacity hides every paint while keeping the
+   ghost's layout width, so the notch stays balanced. */
+#workspaces.ghost {
+    opacity: 0;
+}
+
+#workspaces.ghost,
+#workspaces.ghost button,
+#workspaces.ghost button:hover,
+#workspaces.ghost button.active,
+#workspaces.ghost button.active:hover {
+    color: transparent;
+    background-color: transparent;
+    border-color: transparent;
+}

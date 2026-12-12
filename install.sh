@@ -577,8 +577,21 @@ preflight() {
         die "Repository is incomplete: missing $REPO_DIR/.local/bin/kox-pickers/kox-theme"
     [[ -r "$REPO_DIR/.local/bin/kox-pickers/kox-wallpaper" ]] ||
         die "Repository is incomplete: missing $REPO_DIR/.local/bin/kox-pickers/kox-wallpaper"
+    [[ -r "$REPO_DIR/.local/bin/kox-pickers/kox-bar" ]] ||
+        die "Repository is incomplete: missing $REPO_DIR/.local/bin/kox-pickers/kox-bar"
     [[ -d "$REPO_DIR/wallpapers" ]] ||
         die "Repository is incomplete: missing $REPO_DIR/wallpapers (theme previews and wallpapers would be blank)"
+
+    # Bar styles: shared UI ships in-repo, staged to ~/.local/share/kox/bar-styles.
+    [[ -d "$REPO_DIR/bar-styles" ]] ||
+        die "Repository is incomplete: missing $REPO_DIR/bar-styles (kox bar would have no styles)"
+    local bar_style
+    for bar_style in minimal dense floating accent-line; do
+        [[ -r "$REPO_DIR/bar-styles/$bar_style/config.template" ]] ||
+            die "Repository is incomplete: missing bar-styles/$bar_style/config.template"
+        [[ -r "$REPO_DIR/bar-styles/$bar_style/style.template.css" ]] ||
+            die "Repository is incomplete: missing bar-styles/$bar_style/style.template.css"
+    done
 
     # Fail before touching the live system if the theme table references an
     # image the repository does not ship. This is the check that would have
@@ -927,6 +940,15 @@ deploy_dotfiles() {
         chmod 644 "$TARGET_HOME/.config/kox/ui-scale"
     fi
 
+    # Bar style picker state: seed `minimal` (reproduces the shipped bar)
+    # on fresh installs only; `kox update` preserves the user's choice
+    # (kox-bar restores it against the re-rendered templates).
+    if [[ ! -e "$TARGET_HOME/.config/kox/pickers/bar" ]]; then
+        mkdir -p "$TARGET_HOME/.config/kox/pickers"
+        printf 'minimal\n' > "$TARGET_HOME/.config/kox/pickers/bar"
+        chmod 644 "$TARGET_HOME/.config/kox/pickers/bar"
+    fi
+
     info "Installing ~/.local ..."
     deploy_tree "$REPO_DIR/.local" "$TARGET_HOME/.local" "~/.local"
 
@@ -1001,6 +1023,24 @@ deploy_themes() {
     info "Staging accent palettes in $dst ..."
     deploy_tree "$REPO_DIR/themes" "$dst" "accent palettes"
     ok "Accent palettes staged in $dst."
+}
+
+deploy_bar_styles() {
+    step "Installing bar styles"
+
+    if [[ ! -d "$REPO_DIR/bar-styles" ]]; then
+        warn "Repository has no bar-styles/ directory; kox bar would have no styles."
+        return 0
+    fi
+
+    # Stage curated bar styles outside the repository (mirrors
+    # deploy_themes/deploy_fastfetch_assets): `kox bar` renders each
+    # style's templates over ~/.config/waybar; deploy_tree keeps the
+    # update atomic and preserves any live-only files.
+    local dst="$TARGET_HOME/.local/share/kox/bar-styles"
+    info "Staging bar styles in $dst ..."
+    deploy_tree "$REPO_DIR/bar-styles" "$dst" "bar styles"
+    ok "Bar styles staged in $dst."
 }
 
 deploy_fastfetch_assets() {
@@ -1100,6 +1140,23 @@ restore_user_choices() {
             fi
         else
             warn "kox-cursor is missing; the saved cursor was not restored."
+        fi
+    fi
+
+    if [[ -s "$state/bar" ]]; then
+        if [[ -x "$pickers/kox-bar" ]]; then
+            info "Re-applying the saved bar style ..."
+            # Deploy restores shipped waybar files; kox-bar re-renders the
+            # saved style's templates with current scale + accent, swaps
+            # them atomically and SIGUSR2-reloads Waybar. `kox update`
+            # relies on this; live-only choice in $state/bar is preserved.
+            if "$pickers/kox-bar" --restore; then
+                ok "Bar style restored."
+            else
+                warn "Could not restore the saved bar style."
+            fi
+        else
+            warn "kox-bar is missing; the saved bar style was not restored."
         fi
     fi
 }
@@ -1835,6 +1892,7 @@ main() {
     deploy_dotfiles
     deploy_wallpapers
     deploy_themes
+    deploy_bar_styles
     deploy_fastfetch_assets
     make_scripts_executable
     clear_stale_kitty_cache
