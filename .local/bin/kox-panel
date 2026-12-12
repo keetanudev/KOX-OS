@@ -162,6 +162,7 @@ APP = "kox-panel"
 ACCENT = "#ff79c6"
 PANEL_WIDTH = 350
 GAP = 10
+PANEL_TRANSITION_MS = 200
 DOT = "\u00b7"  # middle dot, matches the reference panel typography
 
 # Material Design Nerd Font glyphs, verified present in JetBrainsMono Nerd Font.
@@ -817,6 +818,18 @@ window.kox-panel { background: transparent; }
   color: #f8f8f2;
   font-family: "JetBrainsMono Nerd Font";
   font-size: 11px;
+  margin-top: -8px;
+  opacity: 0;
+  /* KOX OutExpo (koxOutExpo), 200 ms layers. GTK3 has no regular-widget
+     transform; this supported slide-fade uses margin-top + opacity. */
+  transition:
+    margin-top 200ms cubic-bezier(0.16, 1.0, 0.3, 1.0),
+    opacity 200ms cubic-bezier(0.16, 1.0, 0.3, 1.0);
+}
+
+.panel.panel-open {
+  margin-top: 0;
+  opacity: 1;
 }
 
 /* GTK themes paint a 1px inset white highlight along the top edge of buttons.
@@ -1155,6 +1168,7 @@ class Panel(Gtk.Window):
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
         outer.get_style_context().add_class("panel")
         outer.set_size_request(PANEL_WIDTH, -1)
+        self.panel_box = outer
         self.add(outer)
         # Kept for the QR swap view, which lives outside the region body.
         self.outer = outer
@@ -1201,6 +1215,8 @@ class Panel(Gtk.Window):
         self._tick_source = 0
         self._cursor_watch_id = 0
         self._cursor_was_inside = False
+        self._open_anim_source = 0
+        self._close_anim_source = 0
         self.warm = warm
         # Explicit open flag. Gtk.Widget.get_mapped() is NOT reliable for these
         # layer-shell windows: a panel can be plainly visible on screen while
@@ -1214,17 +1230,7 @@ class Panel(Gtk.Window):
         # This standalone open is also a bar click: re-pin below the icon
         # instead of the boot-race right-edge anchor from __init__. The
         # position comes from the same click snapshot the daemon path uses.
-        self.place(bar_anchor(_click_pos))
-        self.show_all()
-        self.form.hide()
-        self._start_tick()
-        # The standalone fallback panel is genuinely on screen: mirror the
-        # open state show_panel() establishes in daemon mode. is_open gates
-        # the 2s data tick, the focus-out poll and the cursor watch — without
-        # it a daemon-less click produced a panel that never refreshed and
-        # never dismissed itself at all.
-        self.is_open = True
-        self._start_cursor_watch()
+        self.show_panel(bar_anchor(_click_pos))
 
     # -- daemon lifecycle ---------------------------------------------------
 
@@ -1302,6 +1308,10 @@ class Panel(Gtk.Window):
 
     def show_panel(self, click=None):
         """Map an already-built panel, then re-read its data a beat later."""
+        self._cancel_open_animation()
+        self._cancel_close_animation()
+        if self.panel_box is not None:
+            self.panel_box.get_style_context().remove_class("panel-open")
         # Re-assert placement on every open: the anchors fixed at daemon
         # start may be the boot-race fallback (see place()), and a click on
         # a bar widget opens centred below the icon. The click position was
@@ -1334,9 +1344,40 @@ class Panel(Gtk.Window):
         # never between the click and the window.
         GLib.timeout_add(40, self._refresh_once)
         self._start_cursor_watch()
+        # Render the closed state once before toggling; GTK3 then runs its
+        # built-in CSS transition for margin-top + opacity. No render loop.
+        self._open_anim_source = GLib.idle_add(self._reveal_panel)
 
     def _refresh_once(self):
         self._tick()
+        return False
+
+    # -- dropdown entrance / exit ------------------------------------------
+
+    def _cancel_open_animation(self):
+        if self._open_anim_source:
+            GLib.source_remove(self._open_anim_source)
+            self._open_anim_source = 0
+
+    def _cancel_close_animation(self):
+        if self._close_anim_source:
+            GLib.source_remove(self._close_anim_source)
+            self._close_anim_source = 0
+
+    def _reveal_panel(self):
+        self._open_anim_source = 0
+        if self.is_open and self.panel_box is not None:
+            self.panel_box.get_style_context().add_class("panel-open")
+        return False
+
+    def _finish_close(self):
+        self._close_anim_source = 0
+        if self.is_open:
+            return False
+        if self.warm:
+            self.hide()
+        else:
+            self.destroy()
         return False
 
     # -- click-away via cursor position ------------------------------------
@@ -1430,12 +1471,15 @@ class Panel(Gtk.Window):
             return None
 
     def close(self):
-        """Hide in daemon mode (keep the tree for the next click), else destroy."""
+        """Fade/slide out, then hide in daemon mode or destroy standalone."""
         self._stop_tick()
         self._stop_cursor_watch()
         self.is_open = False
+        self._cancel_open_animation()
+        self._cancel_close_animation()
+        if self.panel_box is not None:
+            self.panel_box.get_style_context().remove_class("panel-open")
         if self.warm:
-            self.hide()
             # Drop any half-typed Wi-Fi password so the next open is clean.
             # Only the Wi-Fi panel has a password form; the other two keep
             # password_entry as None.
@@ -1448,8 +1492,9 @@ class Panel(Gtk.Window):
             if self.qr_mode and getattr(self, "qr_view", None) is not None:
                 self._hide_qr()
             GtkLayerShell.set_keyboard_mode(self, GtkLayerShell.KeyboardMode.NONE)
-        else:
-            self.destroy()
+        self._close_anim_source = GLib.timeout_add(
+            PANEL_TRANSITION_MS, self._finish_close
+        )
 
     # -- infrastructure ---------------------------------------------------
 
@@ -1465,6 +1510,8 @@ class Panel(Gtk.Window):
             pass
 
     def _on_destroy(self, *_):
+        self._cancel_open_animation()
+        self._cancel_close_animation()
         if self.instance is not None:
             self.instance.release()
 

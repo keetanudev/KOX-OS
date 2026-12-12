@@ -71,6 +71,7 @@ Scope {
     property real uiClock: 0
     property real uiDate: 0
     property real uiPill: 0
+    property real uiSettleScale: 0.97
 
     // ── veil choreography state ──
     property bool veilUp: false
@@ -178,6 +179,7 @@ Scope {
         PauseAnimation { duration: 0 }
         ParallelAnimation {
             NumberAnimation { target: root; property: "uiClock"; to: 1; duration: 200; easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "uiSettleScale"; from: 0.97; to: 1.0; duration: 200; easing.type: Easing.OutCubic }
             SequentialAnimation {
                 PauseAnimation { duration: 40 }
                 NumberAnimation { target: root; property: "uiDate"; to: 1; duration: 200; easing.type: Easing.OutCubic }
@@ -258,8 +260,15 @@ Scope {
             }
 
             Column {
+                id: content
                 anchors.centerIn: parent
                 spacing: 24
+                transform: Scale {
+                    origin.x: content.width / 2
+                    origin.y: content.height / 2
+                    xScale: root.uiSettleScale
+                    yScale: root.uiSettleScale
+                }
 
                 // ── clock: large, soft-white JetBrains Mono hours ──
                 Text {
