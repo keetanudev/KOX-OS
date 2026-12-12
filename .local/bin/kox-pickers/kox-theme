@@ -18,7 +18,12 @@
 #                       gtk-theme-name + prefer-dark in gtk-3.0/4.0
 #                       settings.ini (persistent). If the theme is not
 #                       installed, the setting is still recorded (correct
-#                       the moment it is) and the notification says so.
+#                       the moment it is), but the step does not count:
+#                       the notification reports "applied N/7 steps" and
+#                       names the missing GTK theme with an install hint,
+#                       instead of claiming a full apply. In --restore
+#                       mode step 5 is skipped by design, so the total
+#                       there is honestly 6.
 #
 # A theme = accent color + (for previews) a representative wallpaper.
 # Picker: fullscreen coverflow with per-theme preview cards (wallpaper with
@@ -170,23 +175,34 @@ apply_spec() { # $1 = spec line
   border="$(spec_field "$1" 3)"; accent="$(spec_field "$1" 4)"
   wall="$(spec_field "$1" 5)"; scheme="$(spec_field "$1" 6)"
 
+  # Honest-feedback accounting: count only steps whose write/apply actually
+  # succeeded. `total` is 7 normally, 6 in --restore mode (step 5 is skipped
+  # by design there — the saved wallpaper is the user's choice, AGENTS §3.7).
+  local steps=0 total=7 gtk_ok=0
+  (( RESTORE_MODE )) && total=6
+
   # 1. Waybar accent (style.css imports theme-accent.css and reads
   #    @accent_color), then hot-reload the bar's stylesheet.
-  printf '@define-color accent_color %s;\n' "$accent" > "$ACCENT_CSS"
+  if printf '@define-color accent_color %s;\n' "$accent" > "$ACCENT_CSS"; then
+    steps=$((steps + 1))
+  fi
   pkill -USR2 -x waybar 2>/dev/null || true
 
   # 2. Fuzzel: prompt + selection catch the accent at next launch.
   #    Strictly hex-scoped; the [main] prompt glyph can never match.
   local acc="${accent#\#}"
-  [[ -f "$HOME/.config/fuzzel/fuzzel.ini" ]] && sed -i -E \
+  if [[ -f "$HOME/.config/fuzzel/fuzzel.ini" ]] && sed -i -E \
     -e "s/^prompt[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/prompt=${acc}ff/" \
     -e "s/^match[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/match=${acc}ff/" \
     -e "s/^selection[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/selection=${acc}d9/" \
-    "$HOME/.config/fuzzel/fuzzel.ini"
+    "$HOME/.config/fuzzel/fuzzel.ini"; then
+    steps=$((steps + 1))
+  fi
 
   # 3. Mako: accent-tinted border, hot reload via makoctl (SIGUSR1 fallback).
-  if [[ -f "$HOME/.config/mako/config" ]]; then
-    sed -i -E "s|^border-color=.*|border-color=$accent|" "$HOME/.config/mako/config"
+  if [[ -f "$HOME/.config/mako/config" ]] && \
+     sed -i -E "s|^border-color=.*|border-color=$accent|" "$HOME/.config/mako/config"; then
+    steps=$((steps + 1))
     if command -v makoctl >/dev/null 2>&1; then
       makoctl reload >/dev/null 2>&1 || true
     elif pgrep -x mako >/dev/null 2>&1; then
@@ -200,7 +216,9 @@ apply_spec() { # $1 = spec line
   block="$(printf '# BEGIN KOX theme (managed by kox-theme — do not edit by hand)\ncursor %s\nurl_color %s\nactive_border_color %s\n# END KOX theme\n' "$accent" "$accent" "$accent")"
   if [[ -f "$KITTY_CONF" ]]; then
     sed -i '/^# BEGIN KOX theme/,/^# END KOX theme/d' "$KITTY_CONF"
-    printf '%s\n' "$block" >> "$KITTY_CONF"
+    if printf '%s\n' "$block" >> "$KITTY_CONF"; then
+      steps=$((steps + 1))
+    fi
   fi
   if pgrep -x kitty >/dev/null 2>&1; then
     local tmp; tmp="$(mktemp /tmp/kox-kitty-colors.XXXXXX)"
@@ -215,8 +233,9 @@ apply_spec() { # $1 = spec line
   #    Skipped in --restore mode: the saved wallpaper is the user's choice,
   #    and the installer applies it separately after the theme.
   if (( ! RESTORE_MODE )) &&
-     [[ -x "$HOME/.local/bin/kox-pickers/kox-wallpaper" && -r "$wall" ]]; then
-    "$HOME/.local/bin/kox-pickers/kox-wallpaper" --set "$wall" >/dev/null 2>&1 || true
+     [[ -x "$HOME/.local/bin/kox-pickers/kox-wallpaper" && -r "$wall" ]] &&
+     "$HOME/.local/bin/kox-pickers/kox-wallpaper" --set "$wall" >/dev/null 2>&1; then
+    steps=$((steps + 1))
   fi
 
   # 6. Hyprland border: persist the accent border (rrggbbaa — Hyprland's
@@ -226,7 +245,9 @@ apply_spec() { # $1 = spec line
   #    gaps/border_size/layout survive). This build has no `hyprctl keyword`
   #    ("unknown request"); eval is its dynamic-config surface. If eval is
   #    ever unavailable, the written file still applies on the next reload.
-  printf '%s\n' "$border" > "$STATE_DIR/theme-border"
+  if printf '%s\n' "$border" > "$STATE_DIR/theme-border"; then
+    steps=$((steps + 1))
+  fi
   command -v hyprctl >/dev/null 2>&1 \
     && hyprctl eval "hl.config({ general = { col = { active_border = 'rgba($border)' } } })" \
        >/dev/null 2>&1 || true
@@ -247,13 +268,21 @@ apply_spec() { # $1 = spec line
   ini_set "$HOME/.config/gtk-4.0/settings.ini" gtk-theme-name "$gtk"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" gtk-application-prefer-dark-theme "$darkflag"
 
+  # Step 7 counts only when the GTK theme package is actually installed.
+  # The setting above is recorded either way (correct the moment the theme
+  # appears on disk); the notification below says which state we're in.
+  if gtk_theme_installed "$gtk"; then
+    gtk_ok=1
+    steps=$((steps + 1))
+  fi
+
   printf '%s\n' "$name" > "$STATE"
   # A coverflow theme supersedes a direct accent-only selection.
   rm -f "$ACCENT_STATE"
-  if gtk_theme_installed "$gtk"; then
-    notify "$name applied"
+  if (( gtk_ok )); then
+    notify "$name applied ($steps/$total steps)"
   else
-    notify "$name applied (GTK theme '$gtk' not installed — install it for full GTK theming)"
+    notify "$name applied $steps/$total steps (GTK theme '$gtk' not installed — install it into ~/.local/share/themes/ or /usr/share/themes; the setting is recorded and applies once installed)"
   fi
 }
 
