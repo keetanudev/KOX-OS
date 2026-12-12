@@ -177,7 +177,7 @@ apply_spec() { # $1 = spec line
 
   # Honest-feedback accounting: count only steps whose write/apply actually
   # succeeded. `total` is 7 normally, 6 in --restore mode (step 5 is skipped
-  # by design there — the saved wallpaper is the user's choice, AGENTS §3.7).
+  # by design there — the saved wallpaper is the user's choice, ARCHITECTURE §3.7).
   local steps=0 total=7 gtk_ok=0
   (( RESTORE_MODE )) && total=6
 

@@ -12,7 +12,7 @@
 # with live token substitution, writes temp files in the target directory
 # and `mv -f`s them over the live files (rename(2) atomicity, same as
 # deploy_tree), and only then hot-reloads Waybar with SIGUSR2 (`pkill
-# -USR2 -x waybar`; plain process per AGENTS §5.2 — never a bar restart,
+# -USR2 -x waybar`; plain process per ARCHITECTURE §5.2 — never a bar restart,
 # never kox-waybar-autostart, no watcher/daemon/polling). Re-applying
 # re-renders from the saved style; `kox update` calls `kox-bar --restore`.
 #
@@ -34,7 +34,7 @@
 #   ~/.local/share/kox/bar-styles/<name>/style.template.css    stylesheet
 #   ~/.local/share/kox/bar-styles/<name>/preview (optional)    mockup hints
 #
-# Ghost-notch contract (AGENTS §5.2): every real module keeps its matching
+# Ghost-notch contract (ARCHITECTURE §5.2): every real module keeps its matching
 # invisible ghost with identical metrics; clock stays dead-centre. No
 # modules added or removed; no reordering. Curated styles: minimal
 # (shipped baseline + restrained refinements; default), dense, floating,

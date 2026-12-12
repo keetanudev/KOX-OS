@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # kox-wallpaper: KOX OS visual wallpaper selector.
 # Ported from the rice's cachy-wallpaper, with the KOX stack enforced:
-#   - applies via Hyprpaper (Agents.md mandate — NEVER swaybg/swww)
+#   - applies via Hyprpaper (ARCHITECTURE.md mandate — NEVER swaybg/swww)
 #   - no systemd: hyprpaper is a plain process (re)started directly
 #
 # Sources: ~/Pictures/Wallpapers only (user collection, KOX-minimal).

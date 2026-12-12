@@ -21,7 +21,7 @@ do
     end
 end
 
--- Modular split, per AGENTS.md:
+-- Modular split, per ARCHITECTURE.md:
 -- monitors | input | looknfeel | bindings | autostart
 -- Each module is isolated so one broken file cannot abort the whole
 -- config load (and take the rescue bind down with it).

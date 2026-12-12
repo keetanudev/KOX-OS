@@ -63,7 +63,7 @@ KOX-OS/
 
 ## Development
 
-This repository is the source of truth for the live desktop. OpenCode and other agents load [`AGENTS.md`](AGENTS.md) automatically; read it before changing anything. It documents the architecture, hard constraints, deployment rules, state files, testing matrix and recovery playbook.
+This repository is the source of truth for the live desktop. Read [`ARCHITECTURE.md`](ARCHITECTURE.md) before changing anything. It documents the architecture, hard constraints, deployment rules, state files, testing matrix and recovery playbook.
 
 The short version:
 
