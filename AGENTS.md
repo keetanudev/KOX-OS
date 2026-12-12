@@ -97,6 +97,7 @@ These are hard constraints. Breaking one is a regression even if the feature “
 KOX-OS/
 ├── AGENTS.md                     ← this file
 ├── README.md                     user-facing overview
+├── bar-styles/                   kox-bar curated templates (minimal/dense/floating/accent-line)
 ├── OMARCHY_HOTKEY_MAPPING.md     Omarchy → KOX keybind mapping reference
 ├── install.sh                    idempotent installer / deployer
 ├── .bash_profile                 guarded TTY1 Hyprland autologin
@@ -227,7 +228,19 @@ Entry points:
 - `kox theme <name>` → apply a named theme
 - `kox wallpaper` → coverflow wallpaper picker
 - `kox cursor` → cursor picker
-- `kox bar` → bar-style picker (currently a stub)
+- `kox bar` → bar-style picker (minimal/dense/floating/accent-line; `kox bar <name>`; `kox bar --restore`)
+
+**Bar rendering model (a): full ownership.** The active `kox bar` style renders
+`bar-styles/<name>/{config.template,style.template.css}` over
+`~/.config/waybar/config.jsonc` + `style.css`. Tokens `__BAR_HEIGHT__`,
+`__FONT_SIZE__`, `__ACCENT__`, `__SCALE__` are re-rendered from kox-scale +
+`theme-accent.css`; output is written to temp files in the target directory and
+`mv -f`ed atomically; only then Waybar gets SIGUSR2 (no restart). kox-scale
+still owns `"height"`, `theme-scale.css`, and `window#waybar` font size;
+kox-theme owns `theme-accent.css`. `minimal` renders the shipped bar
+byte-for-byte. Choice persists in `~/.config/kox/pickers/bar`; `kox update`
+restores it via `kox-bar --restore`. Ghost-notch metrics stay symmetric; no
+modules added; clock stays centred.
 
 Coverflow:
 
@@ -276,7 +289,7 @@ Direct accent-only palettes (`kox theme blue`, `kox theme pink`) use `themes/<na
 | `kox theme [name]` | coverflow picker, or apply a named theme |
 | `kox wallpaper [path]` | coverflow wallpaper picker |
 | `kox cursor` | cursor picker |
-| `kox bar` | bar-style picker (stub) |
+| `kox bar [name\|--restore]` | bar-style picker; render + atomically swap waybar config/style; SIGUSR2 reload; state in `~/.config/kox/pickers/bar` |
 | `kox scale <9-20\|current\|reset\|apply>` | UI scale |
 | `kox lock` | exec `kox-lock` |
 | `kox clipboard` | clipboard history picker (`kox-pickers/kox-clipboard`, cliphist + fuzzel) |
@@ -349,7 +362,7 @@ Never replace this with a naive copy. The Emergency Mode incident on 2026-11-22 
 | `~/.config/kox/pickers/accent` | `kox` / `kox-theme` | accent-only palette name (e.g. `blue`) |
 | `~/.config/kox/pickers/wallpaper` | `kox-wallpaper` | absolute path to the saved wallpaper |
 | `~/.config/kox/pickers/cursor` | `kox-cursor` | cursor theme name |
-| `~/.config/kox/pickers/bar` | `kox-bar` | bar style (stub) |
+| `~/.config/kox/pickers/bar` | `kox-bar` | bar style name (minimal/dense/floating/accent-line; seeded `minimal`) |
 | `~/.config/waybar/theme-accent.css` | `kox-theme` | generated `@define-color accent_color` |
 | `~/.config/waybar/theme-scale.css` | `kox-scale` | generated scale CSS |
 | `~/.config/kox-panel/scale.css` | `kox-scale` | generated panel scale CSS |
