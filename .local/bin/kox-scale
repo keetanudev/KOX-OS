@@ -18,6 +18,12 @@
 #   - No daemons, no polling: one-shot apply, write-if-changed everywhere,
 #     targeted signals only for consumers whose bytes changed. A repeat
 #     apply of the current scale is a byte-level no-op that returns fast.
+#   - Genuine-change confirmation: when the stored scale actually changes
+#     (and at least one consumer leg changed with it), one transient
+#     notify-send ("scale <old> → <new>") serves as the OSD. One-shot and
+#     event-driven by the apply itself — the boot apply re-applies the
+#     stored scale, so it never fires there. kox-osd has no text IPC (it is
+#     a volume-only watcher), so the existing mako notify path is the hook.
 #
 # Consumers:
 #   Waybar     ~/.config/waybar/theme-scale.css (imported by style.css)
@@ -377,6 +383,14 @@ apply() {
     local waybar_restart=""
     KITTY_LIVE=""
 
+    # Previously stored scale, captured before state is rewritten below.
+    # Empty when no valid state file exists yet — a first-ever set is not a
+    # "change" and must stay silent (see the confirmation at the end).
+    local prev_scale=""
+    if [[ -r "$SCALE_STATE" ]]; then
+        IFS= read -r prev_scale < "$SCALE_STATE" || prev_scale=""
+    fi
+
     boot_log "apply start: scale=$scale tag=$APPLY_TAG"
 
     mkdir -p "$STATE_DIR"
@@ -445,6 +459,19 @@ apply() {
         boot_log "verdict (tag=$APPLY_TAG): scale $scale already applied - byte-level no-op (${total}ms)"
     else
         boot_log "verdict (tag=$APPLY_TAG): scale $scale changed:$legs${waybar_restart} (${total}ms)"
+    fi
+
+    # One-shot scale-change confirmation (event-driven; no new daemon, no
+    # polling — AGENTS §3.2): exactly one transient notification when the
+    # stored scale genuinely changed AND at least one consumer leg changed
+    # with it. The boot path (KOX_SCALE_BOOT=1 kox-scale apply) re-applies
+    # the stored scale, so prev == target there and this never fires; the
+    # tag gate keeps it silent even if a boot apply ever had legs to chase.
+    if [[ "$APPLY_TAG" != "boot" && -n "$prev_scale" ]] \
+       && valid_scale "$prev_scale" && [[ "$prev_scale" != "$scale" ]] \
+       && [[ -n "$legs" ]] && command -v notify-send >/dev/null 2>&1; then
+        notify-send -t 2000 "UI scale" \
+            "scale $prev_scale → $scale" >/dev/null 2>&1 || true
     fi
 }
 
