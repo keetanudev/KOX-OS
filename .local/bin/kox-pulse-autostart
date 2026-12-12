@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KOX OS - pipewire-pulse autostart guard.
+# K.OX - pipewire-pulse autostart guard.
 #
 # OpenRC: pipewire + wireplumber run as user services (rc-status --user);
 # only the PulseAudio compatibility socket is missing from that tree, so it

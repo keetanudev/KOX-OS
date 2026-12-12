@@ -1,5 +1,5 @@
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
--- KOX OS — Monitor layout                   --
+-- K.OX — Monitor layout                   --
 -- Empty output = matches all monitors       --
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 

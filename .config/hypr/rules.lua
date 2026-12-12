@@ -1,5 +1,5 @@
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
--- KOX OS — Window rules                     --
+-- K.OX — Window rules                     --
 -- Loaded from hyprland.lua (require("rules"))   --
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 -- Rules are evaluated top to bottom, named first.

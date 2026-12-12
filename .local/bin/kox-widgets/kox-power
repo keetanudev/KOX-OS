@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kox-power: KOX OS Waybar battery widget.
+# kox-power: K.OX Waybar battery widget.
 # Parses /sys/class/power_supply/BAT* (sysfs) — no external daemons.
 #
 # Status (Waybar custom module, return-type json, interval 5):

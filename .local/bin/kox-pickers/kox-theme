@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kox-theme: KOX OS visual theme selector.
+# kox-theme: K.OX visual theme selector.
 # Ported from the rice's cachy-theme (picker/IPC identical). Full apply
 # cascade — a theme is accent + wallpaper + borders, everywhere:
 #   1. Waybar accent  — ~/.config/waybar/theme-accent.css (@define-color

@@ -1,6 +1,8 @@
-# KOX OS
+# K.OX (Keetanu's Operating Extension)
 
-KOX OS is a lightweight, independently developed Linux desktop platform built on Hyprland and available on two bases: **Artix Linux (OpenRC)** and **Arch/CachyOS (systemd)**. Designed as a faster, more modular alternative to other distros, KOX OS strips away monolithic shells in favor of a bespoke, component-driven architecture: a Lua-scripted Hyprland session, a floating island bar, interactive GTK system panels, and a proprietary **kox-scale** engine that delivers instant, fluid UI scaling with absolutely zero compositor lag. One shared tree detects the distro and init system, so the same desktop runs on both bases.
+*A hyper-lean, modular Linux desktop.*
+
+K.OX is a lightweight, independently developed Linux desktop platform built on Hyprland and available on two bases: **Artix Linux (OpenRC)** and **Arch/CachyOS (systemd)**. Designed as a faster, more modular alternative to other distros, K.OX strips away monolithic shells in favor of a bespoke, component-driven architecture: a Lua-scripted Hyprland session, a floating island bar, interactive GTK system panels, and a proprietary **kox-scale** engine that delivers instant, fluid UI scaling with absolutely zero compositor lag. One shared tree detects the distro and init system, so the same desktop runs on both bases.
 
 > **New here?** Read the [Cheatsheet](CHEATSHEET.md) for keybinds, CLI commands and daily workflows.
 
@@ -43,7 +45,7 @@ KOX-OS/
 │   ├── kox-bt-watcher          shim → kox-widgets/kox-bt-watcher (BT lockstep daemon)
 │   └── kox-widgets/            widget scripts: bluetooth, bt-watcher, power, wifi
 ├── themes/                     accent palettes for kox theme (pink, blue)
-├── wallpapers/                 KOX wallpaper collection (theme previews + Hyprpaper)
+├── wallpapers/                 K.OX wallpaper collection (theme previews + Hyprpaper)
 └── LICENSE
 ```
 
@@ -52,6 +54,7 @@ KOX-OS/
 | Action | Binding / command |
 | --- | --- |
 | Update system + dotfiles | `kox update` |
+| CLI alias | `k-ox` (symlink to `kox`) |
 | Visual theme picker | `kox theme` / `SUPER+SHIFT+T` (full cascade: accent, wallpaper, borders, GTK) |
 | Accent only | `kox theme pink` / `kox theme blue` (also rice names: dracula, everforest, …) |
 | Visual wallpaper picker | `kox wallpaper` / `SUPER+SHIFT+W` (applies via Hyprpaper) |

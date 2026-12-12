@@ -1,5 +1,5 @@
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
--- KOX OS — Input devices                     --
+-- K.OX — Input devices                     --
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 
 hl.config({

@@ -1,6 +1,6 @@
-# ARCHITECTURE.md — KOX OS Master Context
+# ARCHITECTURE.md — K.OX Master Context
 
-**Read this entire file before changing anything.** It is the persistent brief for any engineer working on KOX OS. When this document and the live system disagree, treat the repo as the source of truth and the live system as the symptom: investigate both before overwriting either.
+**Read this entire file before changing anything.** It is the persistent brief for any engineer working on K.OX. When this document and the live system disagree, treat the repo as the source of truth and the live system as the symptom: investigate both before overwriting either.
 
 Last updated: **2026-12-12**. Migration baseline: **`b859001`**; verify current HEAD with `git log`.
 
@@ -24,9 +24,9 @@ kox doctor
 
 ---
 
-## 1. What KOX OS is
+## 1. What K.OX is
 
-KOX OS is an independently maintained, lightweight, modular Linux desktop built on **Hyprland**, with two supported bases: **Artix Linux (OpenRC)** on the NVMe development box and **Arch/CachyOS (systemd)** on the SATA machine. The shared desktop deliberately avoids monolithic shells in favour of a component-driven stack:
+K.OX is an independently maintained, hyper-lean, modular Linux desktop built on **Hyprland**, with two supported bases: **Artix Linux (OpenRC)** on the NVMe development box and **Arch/CachyOS (systemd)** on the SATA machine. The shared desktop deliberately avoids monolithic shells in favour of a component-driven stack:
 
 - **Hyprland** configured entirely in **Lua** (`~/.config/hypr/*.lua`).
 - **Waybar** as a floating “island” bar with a stable centre notch.
@@ -35,6 +35,8 @@ KOX OS is an independently maintained, lightweight, modular Linux desktop built 
 - **`kox-scale`**, a custom UI scaling engine that scales every text surface without touching the compositor.
 - **`kox`**, a single CLI for updates, theme, wallpaper, cursor, scale, lock and doctor.
 - **Dual-init support** — shared scripts detect OpenRC or systemd. The NVMe stays systemd-free; the Arch SATA machine uses systemd units. One repo serves both.
+
+**K.OX** stands for **Keetanu's Operating Extension**. Internal paths (`~/.config/kox/`, `~/KOX-OS`) and the `kox` CLI name are intentionally unchanged so the live system keeps working.
 
 Target: a fast, self-contained, fresh-installable desktop. Idle RAM budget: **≤ 900 MB**.
 
@@ -62,7 +64,7 @@ Target: a fast, self-contained, fresh-installable desktop. Idle RAM budget: **�
 | UI scale | `10` |
 | Baseline bind count | 116 |
 
-The **SATA machine** (`archest`, Arch/CachyOS + systemd, `/dev/sda`) is the dual-init port target: Arch was installed on 2026-11-24 and KOX is deployed from this same repo. The NVMe remains the Artix/OpenRC development box. The SATA’s previous Artix KOX state (`materia`, `#2ec4b6`) is archived under `~/Documents/KOX-OS/sata-state-2026-11-24/`; do not copy it over the NVMe’s current look.
+The **SATA machine** (`archest`, Arch/CachyOS + systemd, `/dev/sda`) is the dual-init port target: Arch was installed on 2026-11-24 and K.OX is deployed from this same repo. The NVMe remains the Artix/OpenRC development box. The SATA’s previous Artix K.OX state (`materia`, `#2ec4b6`) is archived under `~/Documents/KOX-OS/sata-state-2026-11-24/`; do not copy it over the NVMe’s current look.
 
 ### Fonts
 
@@ -83,7 +85,7 @@ These are hard constraints. Breaking one is a regression even if the feature “
 7. **`kox-theme --restore` must not apply the theme’s representative wallpaper.** The saved wallpaper is the user’s choice and is restored separately.
 8. **Keep the rescue bind contract.** `SUPER + SHIFT + ESCAPE` must exist before any module loads and may be removed only after all modules load and at least one normal bind registers.
 9. **One Waybar instance only.** The shared lock, duplicate collapse, child-fd close, and wait-for-old-bar logic are load-bearing.
-10. **NetworkManager owns networking.** `connmand` stays disabled. BlueZ must have `AutoEnable=true`. The `network` group must also have the KOX polkit rule (`etc/polkit-1/rules.d/49-kox-network.rules`); without it, panel Wi-Fi actions fail with `Insufficient privileges` because no polkit agent runs in the Hyprland session.
+10. **NetworkManager owns networking.** `connmand` stays disabled. BlueZ must have `AutoEnable=true`. The `network` group must also have the K.OX polkit rule (`etc/polkit-1/rules.d/49-kox-network.rules`); without it, panel Wi-Fi actions fail with `Insufficient privileges` because no polkit agent runs in the Hyprland session.
 11. **The repo’s `hyprpaper.conf` uses `~/Pictures/Wallpapers/...`.** The live SATA/NVMe copy may contain an absolute path; that difference is expected and must not be “fixed” in place.
 12. **This Hyprland build has no `hyprctl keyword`.** Use `hyprctl eval` for dynamic config. `hyprctl configerrors` prints an empty string when clean.
 13. **Do not add a second bar, a second panel daemon, or a second Bluetooth watcher.** All are one-shot or lock-guarded by design.
@@ -98,7 +100,7 @@ KOX-OS/
 ├── ARCHITECTURE.md               ← this file
 ├── README.md                     user-facing overview
 ├── bar-styles/                   kox-bar curated templates (minimal/dense/floating/accent-line)
-├── OMARCHY_HOTKEY_MAPPING.md     Omarchy → KOX keybind mapping reference
+├── OMARCHY_HOTKEY_MAPPING.md     Omarchy → K.OX keybind mapping reference
 ├── install.sh                    idempotent installer / deployer
 ├── .bash_profile                 guarded TTY1 Hyprland autologin
 ├── themes/                       accent-only palettes (blue.css, pink.css)
@@ -178,7 +180,7 @@ The `cachy-*` scripts are the inherited rice command surface. Keep them working;
 11. `wl-paste --type text --watch cliphist store &` and the image twin (clipboard history)
 12. `hypridle` (idle rules from `~/.config/hypr/hypridle.conf`)
 
-KOX's own launchers are invoked by absolute path (`$HOME/.local/bin/...`), so the first autostart burst cannot lose them to a PATH race on a cold TTY boot. `kox-waybar-autostart` and `kox-mako-autostart` both wait (bounded) for the Wayland socket and resolve their system binary before spawning; `kox-session-env` publishes `--systemd --all` on systemd and `--all` on OpenRC/elogind.
+K.OX's own launchers are invoked by absolute path (`$HOME/.local/bin/...`), so the first autostart burst cannot lose them to a PATH race on a cold TTY boot. `kox-waybar-autostart` and `kox-mako-autostart` both wait (bounded) for the Wayland socket and resolve their system binary before spawning; `kox-session-env` publishes `--systemd --all` on systemd and `--all` on OpenRC/elogind.
 
 Lua API notes:
 
@@ -602,7 +604,7 @@ Current baseline (verify with `git log`):
 - Live code matches the repo. The only live differences are the five appearance-generated files (fuzzel, hyprpaper, kitty, mako, theme-accent) that carry the current theme.
 - NVMe appearance: `tokyonight`, accent `#7aa2f7`, wallpaper `dark-batman-noir.jpg`, cursor `macOS-White`, `ui-scale=10`.
 - Ndot lockscreen fonts are installed at `~/.local/share/fonts/ndot/` and visible to fontconfig.
-- SATA is being wiped for Arch. Its KOX state, legacy scripts and editor history are archived under `~/Documents/KOX-OS/`.
+- SATA is being wiped for Arch. Its K.OX state, legacy scripts and editor history are archived under `~/Documents/KOX-OS/`.
 
 ### Pending NVMe boot verification
 
@@ -625,7 +627,7 @@ Then confirm:
 ### Reports and artifacts
 
 - Latest written report: `~/Documents/KOX-OS/KOX-OS-Report-2026-11-22.md`
-- Migration archive: `~/Documents/KOX-OS/` — README, SATA KOX state, legacy scripts, editor history, package list and checksums.
+- Migration archive: `~/Documents/KOX-OS/` — README, SATA K.OX state, legacy scripts, editor history, package list and checksums.
 - Emergency Mode diagnosis: `~/Documents/KOX-OS/Panic.md`
 - A copy of the latest report is also at `~/Documents/ved/KOX-OS-Report-2026-11-22.md`.
 

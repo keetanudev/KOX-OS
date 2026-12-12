@@ -1,5 +1,5 @@
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
--- KOX OS — Autostart                         --
+-- K.OX — Autostart                         --
 -- Runs once per Hyprland session             --
 -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- -- --
 

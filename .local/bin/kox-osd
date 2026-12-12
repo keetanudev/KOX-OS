@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""kox-osd - KOX OS volume indicator.
+"""kox-osd - K.OX volume indicator.
 
 Minimal: a thin dot-matrix meter, no background, no icon. Event-driven with zero
 polling - one `pactl subscribe` stream (a helper thread) notices every

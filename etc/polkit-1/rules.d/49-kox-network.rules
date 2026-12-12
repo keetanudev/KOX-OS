@@ -1,4 +1,4 @@
-// KOX OS — allow members of the `network` group to manage system network
+// K.OX — allow members of the `network` group to manage system network
 // connections (add/activate/forget, DNS changes) without an authentication
 // prompt. NM's shipped rule only whitelists `wheel`, which the user is not in,
 // and no polkit authentication agent runs in the session, so an auth_admin

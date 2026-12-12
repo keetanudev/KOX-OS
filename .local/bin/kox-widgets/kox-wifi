@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kox-wifi: KOX OS Waybar Wi-Fi widget.
+# kox-wifi: K.OX Waybar Wi-Fi widget.
 #
 # Status (Waybar custom module, return-type json, interval 5):
 #   text     Nerd Font icon by signal strength / state

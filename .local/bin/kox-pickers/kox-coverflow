@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kox-coverflow: KOX OS fullscreen coverflow picker.
+# kox-coverflow: K.OX fullscreen coverflow picker.
 # Ported 1:1 from the rice's cachy-coverflow (proven architecture).
 #
 # Usage: kox-coverflow <title> <initial-index> <json>

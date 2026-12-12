@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kox: KOX OS command center.
+# kox: K.OX Command Center.
 #
 # One entry point for the platform's user-facing operations. Every subcommand
 # is a thin wrapper or a read-only check: no daemons, no state of its own, no
@@ -48,7 +48,7 @@ hr() {
 }
 
 brand() { # brand <subtitle>
-    printf '\n  %s%sKOX OS%s  %s%s%s\n' \
+    printf '\n  %s%sK.OX%s  %s%s%s\n' \
         "$BOLD" "$WHITE" "$RESET" "$DIM" "$1" "$RESET"
     hr
 }
@@ -245,7 +245,7 @@ help_row() { # help_row <command> <description>
 }
 
 cmd_help() {
-    brand "command center · v$VERSION"
+    brand "Command Center · v$VERSION"
 
     printf '\n  %sUSAGE%s\n' "$CYAN" "$RESET"
     printf '    %skox%s <command> [args]\n' "$BOLD" "$RESET"
@@ -613,7 +613,7 @@ cmd_update() {
         return 1
     fi
 
-    printf '\n  %sUpdating KOX OS Dotfiles (%s)...%s\n' \
+    printf '\n  %sUpdating K.OX Dotfiles (%s)...%s\n' \
         "$BOLD$CYAN" "$branch" "$RESET"
     # A fresh clone of `main` has no local arch-port, so create it from the
     # remote on first use. Existing branches are switched to untouched.
@@ -781,7 +781,7 @@ cmd_default() {
 
     if [[ $role == browser ]]; then
         if [[ ! -x "$HOME/.local/bin/kox-browser" || ! -f "${XDG_DATA_HOME:-$HOME/.local/share}/applications/kox-browser.desktop" ]]; then
-            printf '  %skox:%s deploy the KOX Browser Router before setting the browser default.\n' \
+            printf '  %skox:%s deploy the K.OX Browser Router before setting the browser default.\n' \
                 "$RED" "$RESET" >&2
             return 1
         fi

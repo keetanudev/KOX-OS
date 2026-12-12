@@ -166,7 +166,7 @@ PANEL_TRANSITION_MS = 200
 DOT = "\u00b7"  # middle dot, matches the reference panel typography
 
 # Material Design Nerd Font glyphs, verified present in JetBrainsMono Nerd Font.
-# Consistent across Waybar modules and KOX OS dropdown panels.
+# Consistent across Waybar modules and K.OX dropdown panels.
 ICONS = {
     # Connectivity
     "bluetooth": "\U000F00AF",        # 󰂯 md-bluetooth

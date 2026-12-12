@@ -1,4 +1,4 @@
-# KOX OS — Cheatsheet & Keybinds
+# K.OX — Cheatsheet & Keybinds
 
 Every keybind in this sheet is registered in [`.config/hypr/bindings.lua`](.config/hypr/bindings.lua), except the rescue terminal, which comes from [`.config/hypr/hyprland.lua`](.config/hypr/hyprland.lua). The modifier key is **SUPER** (the Windows/Super key). Some entries appear twice on purpose: two keys, same action.
 
@@ -92,7 +92,7 @@ Every keybind in this sheet is registered in [`.config/hypr/bindings.lua`](.conf
 
 ## 💻 The `kox` CLI
 
-Run `kox help` for the short built-in version.
+Run `kox help` for the short built-in version. `k-ox` is a symlink alias for `kox`.
 
 | Command | Description |
 | --- | --- |

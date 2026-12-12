@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# kox-cursor: KOX OS cursor theme selector.
+# kox-cursor: K.OX cursor theme selector.
 #
 # Deliberately lightweight (fuzzel dmenu, no coverflow): cursor themes have
 # no meaningful preview imagery, and the rice's cachy-cursor could not even

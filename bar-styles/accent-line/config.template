@@ -1,4 +1,4 @@
-// KOX OS — ultra-thin bar
+// K.OX — ultra-thin bar
 // custom/{wifi,battery} poll at 5 s per the owner's explicit request
 // (2026-11-11); everything else is native/event-driven.
 //

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# KOX OS - publish the Hyprland session environment.
+# K.OX - publish the Hyprland session environment.
 #
 # D-Bus activation needs WAYLAND_DISPLAY, XDG_CURRENT_DESKTOP and friends so
 # portals and bus-launched apps inherit the session. On a systemd host the
