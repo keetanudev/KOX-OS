@@ -940,9 +940,9 @@ deploy_dotfiles() {
         chmod 644 "$TARGET_HOME/.config/kox/ui-scale"
     fi
 
-    # Bar style picker state: seed `minimal` (reproduces the shipped bar)
-    # on fresh installs only; `kox update` preserves the user's choice
-    # (kox-bar restores it against the re-rendered templates).
+    # Bar style picker state: seed `minimal` (shipped baseline + restrained
+    # refinements) on fresh installs only; `kox update` preserves the user's
+    # choice (kox-bar restores it against the re-rendered templates).
     if [[ ! -e "$TARGET_HOME/.config/kox/pickers/bar" ]]; then
         mkdir -p "$TARGET_HOME/.config/kox/pickers"
         printf 'minimal\n' > "$TARGET_HOME/.config/kox/pickers/bar"
