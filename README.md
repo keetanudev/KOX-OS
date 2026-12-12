@@ -2,6 +2,8 @@
 
 KOX OS is a lightweight, independently developed Linux desktop platform built on Hyprland and available on two bases: **Artix Linux (OpenRC)** and **Arch/CachyOS (systemd)**. Designed as a faster, more modular alternative to other distros, KOX OS strips away monolithic shells in favor of a bespoke, component-driven architecture: a Lua-scripted Hyprland session, a floating island bar, interactive GTK system panels, and a proprietary **kox-scale** engine that delivers instant, fluid UI scaling with absolutely zero compositor lag. One shared tree detects the distro and init system, so the same desktop runs on both bases.
 
+> **New here?** Read the [Cheatsheet](CHEATSHEET.md) for keybinds, CLI commands and daily workflows.
+
 ## Highlights
 
 - **Lua-configured Hyprland** — the entire session is scripted in Lua (`.config/hypr/*.lua`): autostart, keybinds, input, looks, monitors.
