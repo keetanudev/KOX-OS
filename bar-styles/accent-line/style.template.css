@@ -7,7 +7,7 @@ window#waybar {
     border: none;
     font-family: "JetBrainsMono Nerd Font";
 
-    color: #f8f8f2;
+    color: rgba(248, 248, 242, 0.82);
 }
 
 window#waybar > box {
@@ -38,7 +38,6 @@ window#waybar > box {
 #workspaces {
     background-color: transparent;
     border: 1px solid transparent;
-    border-bottom-color: @accent_color;
     border-radius: 8px;
     margin: 2px 10px 2px 0;
     padding: 0;
@@ -51,8 +50,8 @@ window#waybar > box {
     border-radius: 8px;
     min-width: 14px;
     padding: 0 4px;
+    color: rgba(248, 248, 242, 0.82);
     font-weight: normal;
-    color: #f8f8f2;
     transition: all 0.2s,
                 border-bottom-color 0.25s cubic-bezier(0.05, 0.9, 0.1, 1.0);
 }
@@ -71,9 +70,10 @@ window#waybar > box {
 }
 
 #workspaces button.active {
-    background-color: rgba(255, 255, 255, 0.1);
+    background-color: transparent;
     color: @accent_color;
     border-bottom-color: @accent_color;
+    border-bottom-width: calc(2px * __SCALE__ / 11);
     font-weight: 700;
 }
 
@@ -91,12 +91,13 @@ window#waybar > box {
 }
 
 #workspaces button.active:hover {
-    background-color: rgba(255, 255, 255, 0.16);
+    background-color: alpha(@accent_color, 0.06);
 }
 
 /* Center clock notch */
 #clock {
     background-color: transparent;
+    color: #f8f8f2;
     font-weight: 700;
     font-size: 1.08em;
     letter-spacing: 1px;
@@ -107,6 +108,7 @@ window#waybar > box {
     border-bottom-left-radius: 8px;
     border-bottom-right-radius: 8px;
     border-bottom: 1px solid @accent_color;
+    border-bottom-width: calc(2px * __SCALE__ / 11);
     border-left: 1px solid transparent;
     border-right: 1px solid transparent;
 }
@@ -120,6 +122,7 @@ window#waybar > box {
     border-top: 1px solid transparent;
     border-bottom: 1px solid transparent;
     border-bottom-color: @accent_color;
+    border-bottom-width: calc(2px * __SCALE__ / 11);
     border-radius: 0;
     margin: 2px 0;
     padding: 0 7px;
@@ -129,7 +132,7 @@ window#waybar > box {
 }
 
 #custom-wifi {
-    color: #f8f8f2;
+    color: rgba(248, 248, 242, 0.82);
     margin-left: 10px;
     padding-left: 7px;
     border-left: 1px solid transparent;
@@ -140,7 +143,7 @@ window#waybar > box {
 #custom-bluetooth,
 #pulseaudio,
 #custom-battery {
-    color: #f8f8f2;
+    color: rgba(248, 248, 242, 0.82);
     /* No border-left: the internal dividers between the wifi/bluetooth/
        pulse/battery icons read as stray lines inside the pill. The
        pill's own edges (wifi border-left, battery border-right) remain. */
@@ -162,10 +165,11 @@ window#waybar > box {
 }
 
 #custom-power {
-    color: #f8f8f2;
+    color: rgba(248, 248, 242, 0.82);
     background-color: transparent;
     border: 1px solid transparent;
     border-bottom-color: @accent_color;
+    border-bottom-width: calc(2px * __SCALE__ / 11);
     border-radius: 8px;
     margin: 2px 0 2px 10px;
     padding: 0 8px;
@@ -180,7 +184,8 @@ window#waybar > box {
 #pulseaudio:hover,
 #custom-battery:hover,
 #custom-power:hover {
-    background-color: rgba(255, 255, 255, 0.07);
+    color: #f8f8f2;
+    background-color: alpha(@accent_color, 0.04);
 }
 
 /* Invisible width mirrors. Same metrics as their real counterparts (same

@@ -238,9 +238,10 @@ Entry points:
 `mv -f`ed atomically; only then Waybar gets SIGUSR2 (no restart). kox-scale
 still owns `"height"`, `theme-scale.css`, and `window#waybar` font size;
 kox-theme owns `theme-accent.css`. `minimal` renders the shipped bar
-byte-for-byte. Choice persists in `~/.config/kox/pickers/bar`; `kox update`
-restores it via `kox-bar --restore`. Ghost-notch metrics stay symmetric; no
-modules added; clock stays centred.
+structure with restrained spacing/alpha/accent/hierarchy refinements. Choice
+persists in `~/.config/kox/pickers/bar`; `kox update` restores it via
+`kox-bar --restore`. Ghost-notch metrics stay symmetric; no modules added;
+clock stays centred.
 
 Coverflow:
 

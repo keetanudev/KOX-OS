@@ -37,7 +37,7 @@
 # Ghost-notch contract (AGENTS §5.2): every real module keeps its matching
 # invisible ghost with identical metrics; clock stays dead-centre. No
 # modules added or removed; no reordering. Curated styles: minimal
-# (reproduces the shipped bar exactly; default), dense, floating,
+# (shipped baseline + restrained refinements; default), dense, floating,
 # accent-line.
 #
 # State: ~/.config/kox/pickers/bar  (style name; "minimal" when unset)
