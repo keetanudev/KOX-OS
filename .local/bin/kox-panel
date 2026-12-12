@@ -1340,9 +1340,12 @@ class Panel(Gtk.Window):
         self._start_tick()
         # Labels already hold the snapshot taken when the daemon started, so
         # the first frame is complete and lands immediately. The re-read
-        # happens after the paint so nmcli/bluetoothctl/upower latency is
-        # never between the click and the window.
-        GLib.timeout_add(40, self._refresh_once)
+        # happens after paint AND the entrance transition: refresh() runs
+        # synchronous nmcli/bluetoothctl/power probes on the GTK main loop,
+        # and running them mid-transition stalls it. One-shot, no render loop;
+        # probe latency remains between refresh request and updated labels,
+        # never between click and panel mapping.
+        GLib.timeout_add(PANEL_TRANSITION_MS, self._refresh_once)
         self._start_cursor_watch()
         # Render the closed state once before toggling; GTK3 then runs its
         # built-in CSS transition for margin-top + opacity. No render loop.
