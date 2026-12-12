@@ -1,15 +1,16 @@
 {
   "$schema": "https://github.com/fastfetch-cli/fastfetch/raw/master/doc/json_schema.json",
   "logo": {
-    // KOX's terminal is kitty. kitty-direct hands the PNG path to kitty
-    // without pulling in ImageMagick, which fastfetch otherwise needs to
-    // decode image files.
-    "type": "kitty-direct",
-    "source": "~/.local/share/kox/fastfetch/kox-logo.png",
-    "width": 36,
-    "height": 7,
+    // Pure text logo, copied from the installer banner: crisp glyphs at any
+    // font size and no image decoding (the old kitty-direct PNG looked
+    // blurry/blocky). kox-ascii.txt is deployed from .config/kox/.
+    "type": "file",
+    "source": "~/.config/kox/kox-ascii.txt",
+    "color": {
+      "1": "#7aa2f7"
+    },
     "padding": {
-      "top": 2,
+      "top": 0,
       "left": 2,
       "right": 2
     }
