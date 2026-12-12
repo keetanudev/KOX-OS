@@ -39,6 +39,7 @@ hl.on("hyprland.start", function()
     -- KOX_SCALE_BOOT=1 tags the run so its verdict is written to the
     -- per-boot log ($XDG_RUNTIME_DIR/kox-scale-boot.log).
     hl.exec_cmd("KOX_SCALE_BOOT=1 " .. kox("kox-scale") .. " apply")
+    hl.exec_cmd(kox("kox-pickers/kox-cursor") .. " --restore")
 
     -- Bluetooth widget daemon: polls BT state, writes one JSON state file
     -- and signals waybar so both BT widgets re-render in lockstep (keeps
