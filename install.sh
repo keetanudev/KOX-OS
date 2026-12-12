@@ -1025,29 +1025,13 @@ deploy_bar_styles() {
     fi
 
     # Stage curated bar styles outside the repository (mirrors
-    # deploy_themes/deploy_fastfetch_assets): `kox bar` renders each
+    # deploy_themes): `kox bar` renders each
     # style's templates over ~/.config/waybar; deploy_tree keeps the
     # update atomic and preserves any live-only files.
     local dst="$TARGET_HOME/.local/share/kox/bar-styles"
     info "Staging bar styles in $dst ..."
     deploy_tree "$REPO_DIR/bar-styles" "$dst" "bar styles"
     ok "Bar styles staged in $dst."
-}
-
-deploy_fastfetch_assets() {
-    step "Installing KOX brand assets"
-
-    if [[ ! -d "$REPO_DIR/assets/fastfetch" ]]; then
-        warn "Repository has no assets/fastfetch directory; the fastfetch logo will be missing."
-        return 0
-    fi
-
-    # The fastfetch config under ~/.config points here. Keep the logo outside
-    # the repository so the config keeps working if ~/KOX-OS is moved.
-    local dst="$TARGET_HOME/.local/share/kox/fastfetch"
-    info "Staging fastfetch logo in $dst ..."
-    deploy_tree "$REPO_DIR/assets/fastfetch" "$dst" "fastfetch assets"
-    ok "Fastfetch logo staged in $dst."
 }
 
 make_scripts_executable() {
@@ -1878,7 +1862,6 @@ main() {
     deploy_wallpapers
     deploy_themes
     deploy_bar_styles
-    deploy_fastfetch_assets
     make_scripts_executable
     clear_stale_kitty_cache
     restore_user_choices
