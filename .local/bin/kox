@@ -470,11 +470,9 @@ cmd_cursor() {
 }
 
 # --- animation verification ------------------------------------------------
-# looknfeel.lua owns the shared motion language: 250 ms for windows and
-# workspaces (speed 2.5 in 100 ms units), 200 ms for layers, and the
-# slide-right Mako rule. A running Hyprland keeps the last evaluated values
-# until it reloads, so `kox update` checks the runtime after deployment and
-# forces exactly one reload before warning.
+# looknfeel.lua owns the motion values (250 ms windows/workspaces, 200 ms
+# layers). A running Hyprland keeps the old values until it reloads, so
+# `kox update` checks the runtime and forces one reload before warning.
 KOX_ANIM_SPEED="2.5"
 KOX_LAYER_SPEED="2"
 
@@ -639,12 +637,9 @@ cmd_update() {
         return 1
     fi
 
-    # Pulling only refreshes the repository. The live ~/.config and
-    # ~/.local/bin keep the old files until the installer deploys them, so
-    # run its idempotent deploy as part of the update. This is what makes
-    # `kox update` actually change the desktop, not just ~/KOX-OS.
-    # `bash` is deliberate: a bad mode bit in the clone must not turn the
-    # update into a silent no-op.
+    # Pulling only refreshes the repo; run the installer so ~/.config and
+    # ~/.local/bin actually change. `bash` is deliberate: a bad mode bit in
+    # the clone must not turn the update into a silent no-op.
     printf '\n  %sApplying the updated dotfiles...%s\n' "$BOLD$CYAN" "$RESET"
     export KOX_ASSUME_DEFAULTS=1
     if ! bash "$repo/install.sh"; then
