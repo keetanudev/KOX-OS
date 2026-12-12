@@ -8,11 +8,12 @@
 //   3. ~330 ms in, the session lock engages; the compositor blanks the
 //      near-black screen for the frame or two the lock surface needs,
 //      and the veil is retired shortly after the surface presents.
-//   4. The clock/date/pill bloom in (staggered fade + rise).
-//   5. Correct password: the UI collapses (~160 ms), the lock releases,
-//      then the process quits. Strict order: locked=false BEFORE
-//      Qt.quit() — quitting while locked would make the compositor kill
-//      the session.
+//   4. The clock blooms in first, then the date, then the password pill
+//      (staged settle: fade + rise + a 0.97 -> 1.0 scale, ~390 ms total).
+//   5. Correct password: the UI collapses (~150 ms, reverse of the
+//      entrance), the lock releases, then the process quits. Strict
+//      order: locked=false BEFORE Qt.quit() — quitting while locked
+//      would make the compositor kill the session.
 //
 // Focus: the password field force-grabs active focus on surface creation
 // (plus timed retries and click-anywhere refocus) — no click needed to
@@ -173,31 +174,34 @@ Scope {
         }
     }
 
-    // ── entrance: clock blooms in, then date, then pill ──
+    // ── entrance: clock settles, then date, then pill (staged bloom) ──
+    // Total 390 ms: confident, not slow. The 0.97 -> 1.0 settle from
+    // efb1845 is kept and given the longest, softest tail.
     SequentialAnimation {
         id: enterFx
-        PauseAnimation { duration: 0 }
         ParallelAnimation {
-            NumberAnimation { target: root; property: "uiClock"; to: 1; duration: 200; easing.type: Easing.OutCubic }
-            NumberAnimation { target: root; property: "uiSettleScale"; from: 0.97; to: 1.0; duration: 200; easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "uiClock"; to: 1; duration: 260; easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "uiSettleScale"; from: 0.97; to: 1.0; duration: 320; easing.type: Easing.OutCubic }
             SequentialAnimation {
-                PauseAnimation { duration: 40 }
-                NumberAnimation { target: root; property: "uiDate"; to: 1; duration: 200; easing.type: Easing.OutCubic }
+                PauseAnimation { duration: 90 }
+                NumberAnimation { target: root; property: "uiDate"; to: 1; duration: 220; easing.type: Easing.OutCubic }
             }
             SequentialAnimation {
-                PauseAnimation { duration: 80 }
-                NumberAnimation { target: root; property: "uiPill"; to: 1; duration: 200; easing.type: Easing.OutCubic }
+                PauseAnimation { duration: 170 }
+                NumberAnimation { target: root; property: "uiPill"; to: 1; duration: 220; easing.type: Easing.OutCubic }
             }
         }
     }
 
-    // ── exit: collapse the UI, then release the lock and quit ──
+    // ── exit: collapse the UI (reverse of entrance), then release the
+    // lock and quit. Pill leaves first, clock last, 150 ms total. ──
     SequentialAnimation {
         id: exitFx
         ParallelAnimation {
-            NumberAnimation { target: root; property: "uiClock"; to: 0; duration: 180; easing.type: Easing.OutCubic }
-            NumberAnimation { target: root; property: "uiDate"; to: 0; duration: 180; easing.type: Easing.OutCubic }
-            NumberAnimation { target: root; property: "uiPill"; to: 0; duration: 180; easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "uiPill"; to: 0; duration: 90; easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "uiDate"; to: 0; duration: 110; easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "uiClock"; to: 0; duration: 150; easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "uiSettleScale"; to: 0.985; duration: 150; easing.type: Easing.OutCubic }
         }
         ScriptAction {
             script: {
@@ -210,18 +214,18 @@ Scope {
 
     ParallelAnimation {
         id: failFx
-        // red flash on the pill border
+        // red flash on the pill border: quick rise, calm fade
         SequentialAnimation {
-            NumberAnimation { target: root; property: "failFlash"; to: 1; duration: 70 }
-            NumberAnimation { target: root; property: "failFlash"; to: 0; duration: 550; easing.type: Easing.OutCubic }
+            NumberAnimation { target: root; property: "failFlash"; to: 1; duration: 60 }
+            NumberAnimation { target: root; property: "failFlash"; to: 0; duration: 460; easing.type: Easing.OutCubic }
         }
-        // horizontal shake
+        // horizontal shake, decaying amplitude
         SequentialAnimation {
-            NumberAnimation { target: root; property: "shakeX"; to: -9; duration: 45 }
-            NumberAnimation { target: root; property: "shakeX"; to: 9; duration: 45 }
-            NumberAnimation { target: root; property: "shakeX"; to: -6; duration: 45 }
-            NumberAnimation { target: root; property: "shakeX"; to: 6; duration: 45 }
-            NumberAnimation { target: root; property: "shakeX"; to: 0; duration: 45 }
+            NumberAnimation { target: root; property: "shakeX"; to: -8; duration: 45; easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "shakeX"; to: 7; duration: 45; easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "shakeX"; to: -5; duration: 45; easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "shakeX"; to: 3; duration: 45; easing.type: Easing.OutQuad }
+            NumberAnimation { target: root; property: "shakeX"; to: 0; duration: 45; easing.type: Easing.OutQuad }
         }
     }
 
@@ -235,6 +239,34 @@ Scope {
         Rectangle {
             anchors.fill: parent
             color: "#f2191b20"
+
+            // ── background depth: near-black base + a faint layered
+            // accent halo behind the content. Plain Rectangles and
+            // opacity only — no blur, no shader, no image.
+            Rectangle {
+                anchors.centerIn: parent
+                width: 760
+                height: 760
+                radius: 380
+                color: root.accentColor
+                opacity: 0.010 * root.uiClock
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 520
+                height: 520
+                radius: 260
+                color: root.accentColor
+                opacity: 0.014 * root.uiClock
+            }
+            Rectangle {
+                anchors.centerIn: parent
+                width: 300
+                height: 300
+                radius: 150
+                color: root.accentColor
+                opacity: 0.016 * root.uiClock
+            }
 
             Component.onCompleted: {
                 enterFx.restart()
@@ -262,7 +294,8 @@ Scope {
             Column {
                 id: content
                 anchors.centerIn: parent
-                spacing: 24
+                anchors.verticalCenterOffset: -14
+                spacing: 0
                 transform: Scale {
                     origin.x: content.width / 2
                     origin.y: content.height / 2
@@ -270,19 +303,23 @@ Scope {
                     yScale: root.uiSettleScale
                 }
 
-                // ── clock: large, soft-white JetBrains Mono hours ──
+                // ── clock: the hero. Nothing's Ndot 57 dot-matrix face,
+                // hours full white, minutes held back, colon in accent.
                 Text {
                     id: clock
                     anchors.horizontalCenter: parent.horizontalCenter
                     textFormat: Text.RichText
-                    font.family: "JetBrainsMono Nerd Font"
+                    // Ndot 57 is installed user-level (~/.local/share/fonts/ndot)
+                    // and is NEVER committed to the repo.
+                    font.family: "Ndot 57"
                     opacity: root.uiClock
-                    transform: Translate { y: (1 - root.uiClock) * 14 }
+                    transform: Translate { y: (1 - root.uiClock) * 18 }
                     property var now: new Date()
-                    text: "<span style=\"font-size:190px; color:#f8f8f2\">"
+                    text: "<span style=\"font-size:176px; color:#f4f4f0\">"
                           + Qt.formatDateTime(now, "HH")
-                          + "</span><span style=\"font-size:110px; color:rgba(248,248,242,0.55)\">"
-                          + Qt.formatDateTime(now, ":mm") + "</span>"
+                          + "</span><span style=\"font-size:176px; color:" + root.accentColor + "\">:</span>"
+                          + "<span style=\"font-size:176px; color:rgba(244,244,240,0.50)\">"
+                          + Qt.formatDateTime(now, "mm") + "</span>"
                     Timer {
                         interval: 1000
                         running: true
@@ -291,68 +328,108 @@ Scope {
                     }
                 }
 
-                // ── date line ──
-                Text {
+                // breathing room under the clock's tall dot-matrix line
+                Item { width: 1; height: 6 }
+
+                // ── date line: accent dot + spaced caps ──
+                Item {
+                    width: dateText.implicitWidth + 14
+                    height: dateText.implicitHeight
                     anchors.horizontalCenter: parent.horizontalCenter
-                    font.family: "JetBrainsMono Nerd Font"
-                    font.pixelSize: 13
-                    font.letterSpacing: 3
-                    color: "#f8f8f2"
                     opacity: root.uiDate
                     transform: Translate { y: (1 - root.uiDate) * 10 }
-                    text: Qt.formatDateTime(clock.now, "dddd · MMMM d").toString().toUpperCase()
+
+                    Rectangle {
+                        width: 4
+                        height: 4
+                        radius: 2
+                        color: root.accentColor
+                        opacity: 0.9
+                        anchors.left: parent.left
+                        anchors.verticalCenter: parent.verticalCenter
+                    }
+                    Text {
+                        id: dateText
+                        anchors.right: parent.right
+                        font.family: "JetBrainsMono Nerd Font"
+                        font.pixelSize: 12
+                        font.letterSpacing: 3.2
+                        color: Qt.rgba(0.957, 0.957, 0.941, 0.52)
+                        text: Qt.formatDateTime(clock.now, "dddd · MMMM d").toString().toUpperCase()
+                    }
                 }
 
-                // ── password pill ──
+                Item { width: 1; height: 30 }
+
+                // ── password pill: understated field, accent focus ring ──
                 Item {
                     id: pillWrap
-                    width: pillRow.width + 44
-                    height: 54
+                    width: pillRow.width + 48
+                    height: 52
                     anchors.horizontalCenter: parent.horizontalCenter
                     opacity: root.uiPill
                     transform: Translate { x: root.shakeX; y: (1 - root.uiPill) * 12 }
 
                     Rectangle {
                         anchors.fill: parent
-                        radius: 8
-                        color: Qt.rgba(1, 1, 1, 0.055)
-                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.55)
+                        radius: 12
+                        color: field.activeFocus ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.055)
+                                                 : Qt.rgba(1, 1, 1, 0.035)
                         border.width: 1
+                        border.color: field.activeFocus ? Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.55)
+                                                        : Qt.rgba(1, 1, 1, 0.10)
+                        Behavior on color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                        Behavior on border.color { ColorAnimation { duration: 160; easing.type: Easing.OutCubic } }
+                    }
+                    // outer focus ring: a quiet second beat around the pill
+                    Rectangle {
+                        anchors.fill: parent
+                        anchors.margins: -4
+                        radius: 16
+                        color: "transparent"
+                        border.width: 1
+                        border.color: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.16)
+                        opacity: field.activeFocus ? 1 : 0
+                        Behavior on opacity { NumberAnimation { duration: 180; easing.type: Easing.OutCubic } }
                     }
                     // failure flash overlay (opacity animated by failFx)
                     Rectangle {
                         anchors.fill: parent
-                        radius: 8
+                        radius: 12
                         color: "transparent"
                         border.color: "#ff6b6b"
-                        border.width: 1.5
+                        border.width: 1.2
                         opacity: root.failFlash
                     }
 
                     Row {
                         id: pillRow
                         anchors.centerIn: parent
-                        spacing: 10
+                        spacing: 12
 
                         Text {
                             text: "\uF023"
                             font.family: "JetBrainsMono Nerd Font"
-                            font.pixelSize: 17
-                            color: root.unlockInProgress ? "#8f959e" : root.accentColor
+                            font.pixelSize: 15
+                            color: root.unlockInProgress ? Qt.rgba(1, 1, 1, 0.28)
+                                                         : Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.85)
                             anchors.verticalCenter: parent.verticalCenter
                         }
 
                         TextField {
                             id: field
-                            width: 210
+                            width: 218
                             enabled: !root.unlockInProgress
                             focus: true
                             font.family: "JetBrainsMono Nerd Font"
                             font.pixelSize: 16
-                            color: "#f8f8f2"
+                            font.letterSpacing: 1
+                            color: "#f4f4f0"
                             echoMode: TextInput.Password
                             placeholderText: "password"
-                            placeholderTextColor: Qt.rgba(1, 1, 1, 0.28)
+                            placeholderTextColor: Qt.rgba(1, 1, 1, 0.22)
+                            selectionColor: Qt.rgba(root.accentColor.r, root.accentColor.g, root.accentColor.b, 0.30)
+                            selectedTextColor: "#ffffff"
                             background: Rectangle { color: "transparent" }
                             anchors.verticalCenter: parent.verticalCenter
                             onTextChanged: root.currentText = this.text
@@ -361,16 +438,21 @@ Scope {
                     }
                 }
 
+                Item { width: 1; height: 12 }
+
                 // ── status line: verifying / failure ──
+                // Always laid out (fixed height) so feedback never shifts
+                // the composition; only its opacity changes.
                 Text {
                     anchors.horizontalCenter: parent.horizontalCenter
+                    height: 16
                     font.family: "JetBrainsMono Nerd Font"
-                    font.pixelSize: 12
-                    font.letterSpacing: 2
-                    visible: root.unlockInProgress || root.showFailure
-                    opacity: root.uiPill
-                    color: root.showFailure ? "#ff6b6b" : Qt.rgba(1, 1, 1, 0.5)
-                    text: root.unlockInProgress ? "VERIFYING..." : "INCORRECT PASSWORD"
+                    font.pixelSize: 11
+                    font.letterSpacing: 2.4
+                    color: root.showFailure ? Qt.rgba(1, 0.42, 0.42, 0.9) : Qt.rgba(1, 1, 1, 0.42)
+                    opacity: (root.unlockInProgress || root.showFailure) ? root.uiPill : 0
+                    Behavior on opacity { NumberAnimation { duration: 140; easing.type: Easing.OutCubic } }
+                    text: root.unlockInProgress ? "VERIFYING" : "INCORRECT PASSWORD"
                 }
             }
         }
@@ -398,8 +480,8 @@ Scope {
     Window {
         visible: root.dryRun
         title: "KOX lock check"
-        width: 480
-        height: 700
+        width: 1024
+        height: 720
         color: "#f2191b20"
         flags: Qt.FramelessWindowHint | Qt.WindowStaysOnTopHint
 
