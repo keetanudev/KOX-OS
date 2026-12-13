@@ -1041,6 +1041,101 @@ deploy_bar_styles() {
     ok "Bar styles staged in $dst."
 }
 
+install_ndot_font() {
+    step "Installing the Ndot 57 lockscreen font"
+
+    # The Quickshell lockscreen clock uses Nothing's "Ndot 57" dot-matrix
+    # face (font.family in lock.qml). It is a proprietary community rip, so
+    # it is installed user-level and never committed to the repository
+    # (ARCHITECTURE.md). Upstream xeji01/nothingfont ships it as
+    # fonts/Ndot57-Regular.otf; the URL is pinned to an immutable commit
+    # and the SHA-256 verified, so a changed upstream file fails soft
+    # instead of silently installing different bytes. Installed as
+    # Ndot-57.ttf: fontconfig indexes sfnt content, not the extension.
+    # Best-effort like the optional GTK themes: any failure warns (the
+    # lockscreen falls back to a default font) and never aborts the install.
+    local font_dir="$TARGET_HOME/.local/share/fonts/ndot"
+    local font_file="$font_dir/Ndot-57.ttf"
+    local url="https://raw.githubusercontent.com/xeji01/nothingfont/9d8b51d2e89fcf4d71f4d31e346a2b0ee4350716/fonts/Ndot57-Regular.otf"
+    local sha256="8f99a991d2cab1010eaf79520a7ba9bb17d287b4757ba99ae9ff99c4db44367c"
+
+    # -s, not just -f: a zero-byte leftover from an interrupted download
+    # must heal on the next run instead of being treated as installed.
+    if [[ -s "$font_file" ]]; then
+        info "Ndot 57 font already installed: $font_file"
+        return 0
+    fi
+
+    if ! mkdir -p -- "$font_dir"; then
+        warn "Could not create $font_dir; the lockscreen will fall back to a default font."
+        return 0
+    fi
+
+    # Download beside the target, then rename: a partial download or a
+    # failed checksum can never leave a corrupt font in place.
+    local tmp=""
+    if ! tmp="$(mktemp -- "$font_dir/.Ndot-57.XXXXXX")"; then
+        warn "Could not stage the Ndot 57 download in $font_dir; the lockscreen will fall back to a default font."
+        return 0
+    fi
+
+    local downloaded=0
+    if command -v curl >/dev/null 2>&1; then
+        if curl -fsSL --retry 3 --connect-timeout 15 -o "$tmp" "$url"; then
+            downloaded=1
+        fi
+    elif command -v wget >/dev/null 2>&1; then
+        if wget -q -O "$tmp" "$url"; then
+            downloaded=1
+        fi
+    else
+        warn "Neither curl nor wget found; cannot download the Ndot 57 font."
+    fi
+
+    if ((downloaded == 0)) || [[ ! -s "$tmp" ]]; then
+        warn "Could not download the Ndot 57 font from $url; the lockscreen will fall back to a default font."
+        warn "Install it manually: curl -fsSL -o $font_file $url && fc-cache -fv"
+        rm -f -- "$tmp"
+        return 0
+    fi
+
+    if command -v sha256sum >/dev/null 2>&1; then
+        local actual=""
+        actual="$(sha256sum -- "$tmp" 2>/dev/null | awk '{ print $1 }')"
+        if [[ "$actual" != "$sha256" ]]; then
+            warn "Downloaded Ndot 57 font failed its SHA-256 check (got ${actual:-empty}); refusing to install it."
+            rm -f -- "$tmp"
+            return 0
+        fi
+    fi
+
+    if command -v fc-query >/dev/null 2>&1; then
+        if ! fc-query -f '%{family}\n' "$tmp" 2>/dev/null | grep -qi 'Ndot 57'; then
+            warn "Downloaded file is not the Ndot 57 font; refusing to install it."
+            rm -f -- "$tmp"
+            return 0
+        fi
+    fi
+
+    chmod 644 -- "$tmp" 2>/dev/null || true
+    if ! mv -f -- "$tmp" "$font_file"; then
+        warn "Could not install the downloaded Ndot 57 font to $font_file."
+        rm -f -- "$tmp"
+        return 0
+    fi
+    ok "Ndot 57 font installed: $font_file"
+
+    if command -v fc-cache >/dev/null 2>&1; then
+        if fc-cache -fv "$font_dir"; then
+            ok "Font cache refreshed."
+        else
+            warn "fc-cache failed; run 'fc-cache -fv' manually so the lockscreen picks the font up."
+        fi
+    else
+        warn "fc-cache not found; run 'fc-cache -fv' manually so the lockscreen picks the font up."
+    fi
+}
+
 make_scripts_executable() {
     step "Setting executable permissions"
 
@@ -1666,6 +1761,7 @@ main() {
     deploy_wallpapers
     deploy_themes
     deploy_bar_styles
+    install_ndot_font
     make_scripts_executable
     clear_stale_kitty_cache
     restore_user_choices
