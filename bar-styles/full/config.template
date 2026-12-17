@@ -1,0 +1,116 @@
+// K.OX — full-width top bar
+// Traditional left/center/right layout with the same modules and event
+// contracts as the island styles. The invisible ghosts mirror the workspace
+// and status-module metrics on the opposite side of the bar.
+//
+// Bluetooth lockstep: kox-bt-watcher writes
+// $XDG_RUNTIME_DIR/kox-bt-state.json once per change and signals Waybar
+// ("signal": 8 → SIGRTMIN+8). Both Bluetooth widgets read the same file;
+// the 5 s interval remains only as a startup/fallback poll.
+{
+    "layer": "top",
+    "position": "top",
+    "height": __BAR_HEIGHT__,
+    "spacing": 0,
+    "margin-top": 0,
+    "margin-bottom": 0,
+    "margin-left": 0,
+    "margin-right": 0,
+
+    "modules-left": ["hyprland/workspaces", "custom/bluetooth#ghost", "custom/wifi#ghost", "pulseaudio#ghost", "custom/battery#ghost"],
+    "modules-center": ["clock"],
+    "modules-right": ["custom/wifi", "custom/bluetooth", "pulseaudio", "custom/battery", "custom/power", "custom/recording", "hyprland/workspaces#ghost"],
+
+    "hyprland/workspaces": {
+        "persistent-workspaces": {"*": 3}
+    },
+    "hyprland/workspaces#ghost": {
+        "tooltip": false,
+        "persistent-workspaces": {"*": 3}
+    },
+
+    "clock": {
+        "format": "{:%H:%M}"
+    },
+
+    "custom/wifi": {
+        "exec": "~/.local/bin/kox-widgets/kox-wifi",
+        "return-type": "json",
+        "interval": 5,
+        "on-click": "~/.local/bin/kox-panel wifi",
+        "on-click-right": "~/.local/bin/kox-widgets/kox-wifi toggle",
+        "tooltip": true
+    },
+
+    "custom/bluetooth": {
+        "exec": "cat /run/user/1000/kox-bt-state.json",
+        "return-type": "json",
+        "interval": 5,
+        "signal": 8,
+        "on-click": "~/.local/bin/kox-panel bluetooth",
+        "on-click-right": "~/.local/bin/kox-widgets/kox-bluetooth toggle",
+        "tooltip": true
+    },
+
+    "custom/bluetooth#ghost": {
+        "exec": "cat /run/user/1000/kox-bt-state.json",
+        "return-type": "json",
+        "interval": 5,
+        "signal": 8,
+        "tooltip": false
+    },
+
+    "custom/wifi#ghost": {
+        "exec": "~/.local/bin/kox-widgets/kox-wifi",
+        "return-type": "json",
+        "interval": 5,
+        "tooltip": false
+    },
+
+    "pulseaudio#ghost": {
+        "format": "{icon}",
+        "format-muted": "󰝟",
+        "format-icons": {
+            "default": "󰕾"
+        }
+    },
+
+    "custom/battery#ghost": {
+        "exec": "~/.local/bin/kox-widgets/kox-power",
+        "return-type": "json",
+        "interval": 5,
+        "tooltip": false
+    },
+
+    "custom/battery": {
+        "exec": "~/.local/bin/kox-widgets/kox-power",
+        "return-type": "json",
+        "interval": 5,
+        "on-click": "~/.local/bin/kox-panel battery",
+        "tooltip": true
+    },
+
+    "pulseaudio": {
+        "format": "{icon}",
+        "format-muted": "󰝟",
+        "format-icons": {
+            "default": "󰕾"
+        },
+        "on-click": "wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+    },
+
+    "custom/power": {
+        "format": "",
+        "on-click": "~/.local/bin/cachy-powermenu"
+    },
+
+    // kox-record indicator: kox-record-status prints JSON only while
+    // $XDG_RUNTIME_DIR/kox-record.pid points at a live wf-recorder.
+    // It stays outside modules-center so recording never moves the clock.
+    "custom/recording": {
+        "exec": "~/.local/bin/kox-record-status",
+        "return-type": "json",
+        "interval": 2,
+        "tooltip": true
+    }
+}

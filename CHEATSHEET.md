@@ -101,7 +101,7 @@ Run `kox help` for the short built-in version. `k-ox` is a symlink alias for `ko
 | `kox theme <name>` | Apply a theme directly (`blue`, `pink`, or a named rice theme) |
 | `kox wallpaper` | Open the visual wallpaper picker (Hyprpaper) |
 | `kox wallpaper --restore` | Re-apply the saved wallpaper |
-| `kox bar` | Pick a bar style (minimal / dense / floating / accent-line); `--restore` re-renders the saved one |
+| `kox bar` | Pick a bar style (minimal / dense / floating / accent-line / full); `--restore` re-renders the saved one |
 | `kox cursor` | Pick a cursor theme |
 | `kox scale <9-20>` | Set the UI type scale (`current`, `reset` and `apply` also work) |
 | `kox default <role> <app>` | Set the default `browser`, `terminal`, `fileManager` or `editor` |
