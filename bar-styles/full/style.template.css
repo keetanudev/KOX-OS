@@ -1,11 +1,18 @@
 @import url("theme-scale.css");
 @import url("theme-accent.css");
 
-/* Conventional edge-to-edge surface. Height and font size remain owned by
-   kox-scale; the accent remains owned by kox-theme. */
+/* Edge-to-edge surface built from the same K.OX island language as
+   `minimal`: charcoal rgba(24,26,32,0.96), #f8f8f2 text at 0.82 for
+   secondary labels, and hairlines of rgba(255,255,255,0.08). The bar
+   itself stays full-width with square corners; only module-level pills
+   are rounded (6px, scaled). Height and the window font size remain
+   owned by kox-scale (__BAR_HEIGHT__ in the config template and the
+   theme-scale.css import); accent remains owned by kox-theme via
+   @accent_color from theme-accent.css. */
+/* K.OX full bar — the island capsule language on an edge-to-edge surface. */
 window#waybar {
-    background: rgba(24, 26, 32, 0.94);
-    background-color: rgba(24, 26, 32, 0.94);
+    background: rgba(24, 26, 32, 0.96);
+    background-color: rgba(24, 26, 32, 0.96);
     border: none;
     border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     color: #f8f8f2;
@@ -33,29 +40,50 @@ window#waybar > box {
     padding: 0;
 }
 
-/* Workspaces occupy the left zone. The ghost instance on the right uses the
-   same metrics but no paint, preserving the notch-balancing contract. */
+/* Symmetric outer insets: equal growth on the left and right zones, so
+   the centre space (and therefore the clock) stays dead-centre. */
+.modules-left {
+    padding-left: calc(10px * __SCALE__ / 11);
+}
+
+.modules-right {
+    padding-right: calc(10px * __SCALE__ / 11);
+}
+
+/* Workspace capsule, as in `minimal`: same surface, hairline border and
+   end-pill metrics. Ghost and real instances share this rule, so their
+   widths mirror exactly. No underline — indication is the accent pill
+   highlight around the number, exactly as in minimal. */
 #workspaces {
-    background: transparent;
-    border: none;
-    margin: 0;
-    padding: 0 calc(5px * __SCALE__ / 11);
+    background-color: rgba(24, 26, 32, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: calc(6px * __SCALE__ / 11);
+    margin: calc(2px * __SCALE__ / 11) calc(10px * __SCALE__ / 11) calc(2px * __SCALE__ / 11) 0;
+    padding: 0;
 }
 
 #workspaces button {
     background: transparent;
     border: none;
-    border-bottom: calc(2px * __SCALE__ / 11) solid transparent;
-    border-radius: 0;
+    border-radius: calc(6px * __SCALE__ / 11);
     min-width: calc(14px * __SCALE__ / 11);
-    padding: 0 calc(5px * __SCALE__ / 11);
-    color: rgba(248, 248, 242, 0.72);
+    padding: 0 calc(4px * __SCALE__ / 11);
+    color: rgba(248, 248, 242, 0.82);
     font-weight: normal;
-    transition: background-color 0.15s ease, color 0.15s ease;
+    transition: all 0.2s,
+                background-color 0.25s cubic-bezier(0.05, 0.9, 0.1, 1.0);
+}
+
+/* Breathing room at the capsule ends, as in `minimal`. */
+#workspaces button:first-child {
+    padding-left: calc(12px * __SCALE__ / 11);
+}
+
+#workspaces button:last-child {
+    padding-right: calc(12px * __SCALE__ / 11);
 }
 
 #workspaces button:hover {
-    background-color: rgba(255, 255, 255, 0.06);
     color: #f8f8f2;
 }
 
@@ -64,57 +92,118 @@ window#waybar > box {
     font-weight: 700;
 }
 
-#workspaces button.active,
-#workspaces button.active:hover {
-    background-color: alpha(@accent_color, 0.14);
-    border-bottom-color: @accent_color;
+#workspaces button.active {
+    background-color: alpha(@accent_color, 0.12);
     color: @accent_color;
-    font-weight: 700;
+    font-weight: normal;
 }
 
+/* At the ends the highlight runs to the capsule wall and takes its curve
+   (outer radius 6px minus the 1px border = 5px inner radius). */
+#workspaces button.active:first-child {
+    border-top-left-radius: calc(5px * __SCALE__ / 11);
+    border-bottom-left-radius: calc(5px * __SCALE__ / 11);
+}
+
+#workspaces button.active:last-child {
+    border-top-right-radius: calc(5px * __SCALE__ / 11);
+    border-bottom-right-radius: calc(5px * __SCALE__ / 11);
+}
+
+#workspaces button.active:hover {
+    background-color: alpha(@accent_color, 0.18);
+}
+
+/* Clock: focal tier of the island typography (bold, 1.08em, 1px
+   letter-spacing), without the notch pill — the surface is continuous. */
 #clock {
     background: transparent;
     color: #f8f8f2;
     font-weight: 700;
+    font-size: 1.08em;
     letter-spacing: 1px;
     margin: 0;
-    padding: 0 calc(14px * __SCALE__ / 11);
+    padding: 0 calc(16px * __SCALE__ / 11);
 }
 
-/* Right-side status modules. Shared rules also match their ghost IDs, so
-   padding, borders and typography remain exact width mirrors. */
+/* Shared status capsule, as in `minimal`: one continuous segment with
+   hairline top/bottom edges and rounded outer ends. The ghost copies on
+   the left use these same rules (paint removed below), so the real and
+   ghost widths match exactly, including the wifi left margin. */
 #custom-wifi,
 #custom-bluetooth,
 #pulseaudio,
-#custom-battery,
-#custom-power {
-    background: transparent;
-    border: none;
+#custom-battery {
+    background-color: rgba(24, 26, 32, 0.96);
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 0;
-    color: rgba(248, 248, 242, 0.82);
+    margin: calc(2px * __SCALE__ / 11) 0;
+    padding: 0 calc(8px * __SCALE__ / 11);
     font-weight: normal;
     letter-spacing: 0;
-    margin: 0;
-    padding: 0 calc(6px * __SCALE__ / 11);
-    transition: background-color 0.15s ease, color 0.15s ease;
+    transition: background-color 0.15s ease;
 }
 
+#custom-wifi {
+    color: rgba(248, 248, 242, 0.82);
+    margin-left: calc(10px * __SCALE__ / 11);
+    padding-left: calc(8px * __SCALE__ / 11);
+    border-left: 1px solid rgba(255, 255, 255, 0.08);
+    border-top-left-radius: calc(6px * __SCALE__ / 11);
+    border-bottom-left-radius: calc(6px * __SCALE__ / 11);
+}
+
+#custom-bluetooth,
+#pulseaudio,
+#custom-battery {
+    color: rgba(248, 248, 242, 0.82);
+    /* No border-left: internal dividers read as stray lines inside the
+       capsule. The capsule edges (wifi border-left, battery
+       border-right) remain. */
+}
+
+#custom-battery {
+    padding-right: calc(8px * __SCALE__ / 11);
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    border-top-right-radius: calc(6px * __SCALE__ / 11);
+    border-bottom-right-radius: calc(6px * __SCALE__ / 11);
+}
+
+/* Match Wi-Fi and Bluetooth labels to the bar scale. */
 #custom-wifi,
 #custom-bluetooth {
     font-size: inherit;
+    padding-top: 0;
+    padding-bottom: 0;
 }
 
+/* Power is its own pill, separated from the status capsule by 10px. */
+#custom-power {
+    color: rgba(248, 248, 242, 0.82);
+    background-color: rgba(24, 26, 32, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: calc(6px * __SCALE__ / 11);
+    margin: calc(2px * __SCALE__ / 11) 0 calc(2px * __SCALE__ / 11) calc(10px * __SCALE__ / 11);
+    padding: 0 calc(8px * __SCALE__ / 11);
+    font-weight: normal;
+    letter-spacing: 0;
+    transition: background-color 0.15s ease;
+}
+
+/* Soft hover lift, as in `minimal`. */
 #custom-wifi:hover,
 #custom-bluetooth:hover,
 #pulseaudio:hover,
 #custom-battery:hover,
 #custom-power:hover {
-    background-color: alpha(@accent_color, 0.10);
     color: #f8f8f2;
+    background-color: rgba(255, 255, 255, 0.07);
 }
 
-/* Invisible width mirrors: retain layout metrics while suppressing all paint,
-   including hover outlines. */
+/* Invisible width mirrors: same metrics as their real counterparts, with
+   every paint removed, so they only hold space. No island-only fudge
+   margins here — the ghosts share the exact same rules as the reals. */
 #custom-bluetooth.ghost,
 #custom-bluetooth.ghost:hover,
 #custom-wifi.ghost,
@@ -142,14 +231,17 @@ window#waybar > box {
     border-color: transparent;
 }
 
-/* Recording stays on the far right and never participates in center layout. */
+/* Recording indicator (custom/recording, modules-right), identical to the
+   other styles. The .recording class is present only while recording, so
+   idle it contributes no width; while recording it pulses red, separated
+   from the power pill by the usual 10px. */
 #custom-recording.recording {
     color: #ff5555;
     background-color: rgba(255, 85, 85, 0.15);
     border: 1px solid rgba(255, 85, 85, 0.35);
-    border-radius: calc(4px * __SCALE__ / 11);
-    margin: calc(2px * __SCALE__ / 11) calc(4px * __SCALE__ / 11) calc(2px * __SCALE__ / 11) 0;
-    padding: 0 calc(6px * __SCALE__ / 11);
+    border-radius: calc(6px * __SCALE__ / 11);
+    margin: calc(2px * __SCALE__ / 11) 0 calc(2px * __SCALE__ / 11) calc(10px * __SCALE__ / 11);
+    padding: 0 calc(8px * __SCALE__ / 11);
     animation: kox-recording-pulse 1s ease-in-out infinite alternate;
 }
 
@@ -163,8 +255,8 @@ window#waybar > box {
 }
 
 tooltip {
-    background-color: rgba(24, 26, 32, 0.98);
-    border: 1px solid alpha(@accent_color, 0.35);
+    background-color: rgba(24, 26, 32, 0.96);
+    border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: calc(6px * __SCALE__ / 11);
 }
 
