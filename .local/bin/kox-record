@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+# kox-record: toggle screen recording with wf-recorder.
+#
+#   kox-record            start / stop a fullscreen recording
+#   kox-record --region   record a slurp-selected region instead
+#
+# A second invocation (with or without --region) stops the recording.
+# Output: ~/Videos/Recordings/rec_$(date +%Y%m%d_%H%M%S).mp4
+# State:  $XDG_RUNTIME_DIR/kox-record.pid, read by kox-record-status
+#         for the Waybar "custom/recording" indicator.
+set -u
+
+RUNTIME_DIR="${XDG_RUNTIME_DIR:-/tmp}"
+PIDFILE="$RUNTIME_DIR/kox-record.pid"
+LOGFILE="$RUNTIME_DIR/kox-record.log"
+OUTDIR="$HOME/Videos/Recordings"
+
+usage() {
+    printf '%s\n' "usage: kox-record [--region]" >&2
+}
+
+REGION=0
+case "${1:-}" in
+    "") ;;
+    --region) REGION=1 ;;
+    -h | --help)
+        printf '%s\n' "usage: kox-record [--region]"
+        exit 0
+        ;;
+    *)
+        usage
+        exit 2
+        ;;
+esac
+if (( $# > 1 )); then
+    usage
+    exit 2
+fi
+
+# Serialize toggles so a fast double press cannot spawn two recorders.
+mkdir -p "$RUNTIME_DIR"
+exec 9>"$RUNTIME_DIR/kox-record.lock"
+flock -w 3 9 || exit 0
+
+recording_pid() {
+    local pid
+    [[ -r "$PIDFILE" ]] || return 1
+    read -r pid < "$PIDFILE" || return 1
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 1
+    kill -0 "$pid" 2>/dev/null || return 1
+    printf '%s\n' "$pid"
+}
+
+stop_recording() {
+    local pid
+    pid="$(recording_pid)" || return 0
+
+    # SIGINT makes wf-recorder flush and close the MP4 container cleanly.
+    kill -INT "$pid" 2>/dev/null || true
+    timeout 8 tail --pid="$pid" -f /dev/null >/dev/null 2>&1 || true
+    if kill -0 "$pid" 2>/dev/null; then
+        kill -TERM "$pid" 2>/dev/null || true
+    fi
+
+    rm -f "$PIDFILE"
+    notify-send "Recording Stopped" 2>/dev/null || true
+}
+
+start_recording() {
+    local file pid geom
+    local -a args=()
+
+    if ! command -v wf-recorder >/dev/null 2>&1; then
+        printf '%s\n' "kox-record: wf-recorder is not installed" >&2
+        notify-send "Recording Failed" "wf-recorder is not installed" 2>/dev/null || true
+        return 1
+    fi
+
+    if (( REGION )); then
+        if ! command -v slurp >/dev/null 2>&1; then
+            printf '%s\n' "kox-record: slurp is not installed" >&2
+            notify-send "Recording Failed" "slurp is not installed" 2>/dev/null || true
+            return 1
+        fi
+        # Esc / cancel in slurp exits non-zero; start nothing then.
+        if ! geom="$(slurp)"; then
+            return 0
+        fi
+        [[ -n "$geom" ]] || return 0
+        args+=(-g "$geom")
+    fi
+
+    mkdir -p "$OUTDIR"
+    file="$OUTDIR/rec_$(date +%Y%m%d_%H%M%S).mp4"
+
+    : >"$LOGFILE"
+    # Detach so the keybind returns immediately and the recorder survives it.
+    # 9>&- is required: otherwise the recorder inherits our flock and every
+    # later toggle blocks until the recording ends. nohup execs wf-recorder,
+    # so $! is the recorder's own PID.
+    nohup wf-recorder "${args[@]}" -f "$file" >"$LOGFILE" 2>&1 </dev/null 9>&- &
+    pid=$!
+    disown "$pid" 2>/dev/null || true
+
+    printf '%s\n' "$pid" >"$PIDFILE"
+
+    # wf-recorder exits immediately if the output is unusable; do not leave
+    # a phantom PID file behind for Waybar to report as a live recording.
+    sleep 0.7
+    if ! kill -0 "$pid" 2>/dev/null; then
+        rm -f "$PIDFILE"
+        printf '%s\n' "kox-record: wf-recorder exited immediately:" >&2
+        tail -n 2 "$LOGFILE" >&2 2>/dev/null || true
+        notify-send "Recording Failed" "$(tail -n 1 "$LOGFILE" 2>/dev/null)" 2>/dev/null || true
+        return 1
+    fi
+
+    notify-send "Recording Started" "$file" 2>/dev/null || true
+}
+
+if recording_pid >/dev/null; then
+    stop_recording
+else
+    # Stale or unreadable PID file: not recording, clear it and start fresh.
+    rm -f "$PIDFILE"
+    start_recording
+fi

@@ -87,7 +87,9 @@ Every keybind in this sheet is registered in [`.config/hypr/bindings.lua`](.conf
 | `SUPER + C` / `SUPER + X` / `SUPER + SHIFT + V` | Copy / cut / paste |
 | `Print` | Fullscreen screenshot |
 | `SUPER + CTRL + C` | Region screenshot |
-| `ALT + Print` | Toggle screen recording |
+| `ALT + Print` | Toggle screen recording (`cachy-screenrecord`) |
+| `SUPER + SHIFT + R` | Toggle fullscreen screen recording (`kox-record`) — press again to stop |
+| `SUPER + SHIFT + ALT + R` | Toggle region screen recording (`kox-record --region`, pick with slurp) |
 | `SUPER + Print` | Colour picker (copies the hex value) |
 
 ## 💻 The `kox` CLI
@@ -107,6 +109,8 @@ Run `kox help` for the short built-in version. `k-ox` is a symlink alias for `ko
 | `kox default <role> <app>` | Set the default `browser`, `terminal`, `fileManager` or `editor` |
 | `kox lock` | Lock the session (Quickshell + PAM) |
 | `kox clipboard` | Open clipboard history (cliphist + fuzzel) |
+| `kox record` | Toggle a fullscreen `wf-recorder` recording (saved to `~/Videos/Recordings/`); press again to stop |
+| `kox record --region` | Toggle a region recording (pick the area with slurp) |
 | `kox suspend` | Lock, then suspend (systemd or OpenRC aware) |
 | `kox idle` | Show the current dim / lock / suspend timeouts |
 | `kox idle <dim\|lock\|suspend> <minutes>` | Change one idle timeout (1–1440 minutes) |

@@ -25,7 +25,7 @@
 
     "modules-left": [],
     "modules-center": ["custom/bluetooth#ghost", "custom/wifi#ghost", "pulseaudio#ghost", "custom/battery#ghost", "hyprland/workspaces", "clock", "custom/wifi", "custom/bluetooth", "pulseaudio", "custom/battery", "custom/power", "hyprland/workspaces#ghost"],
-    "modules-right": [],
+    "modules-right": ["custom/recording"],
 
     "hyprland/workspaces": {
         "persistent-workspaces": {"*": 3}
@@ -111,5 +111,15 @@
     "custom/power": {
         "format": "",
         "on-click": "~/.local/bin/cachy-powermenu"
+    },
+
+    // kox-record indicator: kox-record-status prints JSON only while
+    // $XDG_RUNTIME_DIR/kox-record.pid points at a live wf-recorder.
+    // Kept in modules-right so the centred ghost-notch balance is untouched.
+    "custom/recording": {
+        "exec": "~/.local/bin/kox-record-status",
+        "return-type": "json",
+        "interval": 2,
+        "tooltip": true
     }
 }

@@ -236,3 +236,26 @@ window#waybar > box {
     background-color: transparent;
     border-color: transparent;
 }
+
+/* Recording indicator (custom/recording, modules-right). The .recording
+   class comes from kox-record-status JSON and is only present while a
+   kox-record recording runs, so idle the label is empty, unpadded and
+   invisible; while recording it pulses red. */
+#custom-recording.recording {
+    color: #ff5555;
+    background-color: rgba(255, 85, 85, 0.15);
+    border: 1px solid rgba(255, 85, 85, 0.35);
+    border-radius: 8px;
+    margin: 2px 0;
+    padding: 0 8px;
+    animation: kox-recording-pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes kox-recording-pulse {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0.35;
+    }
+}
