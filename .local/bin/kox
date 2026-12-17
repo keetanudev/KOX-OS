@@ -6,7 +6,7 @@
 # config edits. scale/lock exec the owner script so exit codes and signals
 # pass through untouched.
 #
-# Usage: kox <update|scale|lock|clipboard|suspend|idle|doctor|default|theme|wallpaper|bar|cursor|help> [args]
+# Usage: kox <update|scale|lock|clipboard|record|suspend|idle|doctor|default|theme|wallpaper|bar|cursor|help> [args]
 set -u
 
 VERSION="0.1.0"
@@ -266,6 +266,7 @@ cmd_help() {
     printf '\n  %sSESSION%s\n' "$CYAN" "$RESET"
     help_row lock "lock the session (quickshell + PAM)"
     help_row clipboard "open the clipboard history (cliphist + fuzzel)"
+    help_row "record [--region]" "toggle a wf-recorder screen recording"
     help_row suspend "lock and suspend (systemd or OpenRC aware)"
     help_row "idle [dim|lock|suspend] <minutes>" "set idle dim, lock or suspend timeouts"
 
@@ -308,6 +309,10 @@ cmd_lock() {
 
 cmd_clipboard() {
     cmd_picker kox-clipboard "$@"
+}
+
+cmd_record() {
+    kox_exec kox-record "$@"
 }
 
 cmd_suspend() {
@@ -878,6 +883,7 @@ main() {
         scale)           cmd_scale "$@" ;;
         lock)            cmd_lock "$@" ;;
         clipboard)       cmd_clipboard "$@" ;;
+        record)          cmd_record "$@" ;;
         suspend)         cmd_suspend "$@" ;;
         idle)            cmd_idle "$@" ;;
         doctor)          cmd_doctor ;;

@@ -17,6 +17,17 @@ K.OX is a lightweight, independently developed Linux desktop platform built on H
 - **Event-driven volume OSD** — a minimal Nothing-style dot-matrix overlay that appears only when volume or mute *actually* changes (immune to play/pause sink noise) and on Bluetooth audio handover.
 - **Visual pickers** — a Quickshell coverflow (ported rice architecture: env-var IPC in, `/tmp` result file out, fuzzel fallback) for theme, wallpaper and bar style. A theme applies the whole cascade hot: waybar accent, fuzzel, mako, kitty, wallpaper (hyprpaper), Hyprland border and GTK.
 
+## Verified Platforms
+
+K.OX is confirmed working on both supported bases:
+
+- **Artix Linux (OpenRC)** — installer verified on a fresh installation.
+- **Arch Linux / CachyOS (systemd)**.
+
+The same shared desktop tree runs on both: `install.sh` detects the distribution and init system, then enables the matching services (OpenRC runlevels or systemd units).
+
+> **Slow GitHub downloads?** In regions where GitHub is slow, use the `makepkg-proxy-dl` wrapper trick: point makepkg's download agents (`DLAGENTS` in `/etc/makepkg.conf`) at the wrapper so GitHub source URLs are fetched through a mirror before `curl` runs. Package builds stop stalling on source tarballs, and everything else keeps using the normal downloader.
+
 ## Layout
 
 ```

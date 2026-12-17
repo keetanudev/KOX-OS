@@ -2,7 +2,7 @@
 
 **Read this entire file before changing anything.** It is the persistent brief for any engineer working on K.OX. When this document and the live system disagree, treat the repo as the source of truth and the live system as the symptom: investigate both before overwriting either.
 
-Last updated: **2026-12-12**. Migration baseline: **`b859001`**; verify current HEAD with `git log`.
+Last updated: **2026-12-17**. Migration baseline: **`b859001`**; verify current HEAD with `git log`.
 
 ---
 
@@ -62,7 +62,7 @@ Target: a fast, self-contained, fresh-installable desktop. Idle RAM budget: **�
 | Current wallpaper | `/home/ved/Pictures/Wallpapers/dark-batman-noir.jpg` (changed from `4.jpg` on 2026-11-28 by choice) |
 | Current cursor | `macOS-White` |
 | UI scale | `10` |
-| Baseline bind count | 116 |
+| Baseline bind count | 118 |
 
 The **SATA machine** (`archest`, Arch/CachyOS + systemd, `/dev/sda`) is the dual-init port target: Arch was installed on 2026-11-24 and K.OX is deployed from this same repo. The NVMe remains the Artix/OpenRC development box. The SATA’s previous Artix K.OX state (`materia`, `#2ec4b6`) is archived under `~/Documents/KOX-OS/sata-state-2026-11-24/`; do not copy it over the NVMe’s current look.
 
@@ -134,6 +134,8 @@ KOX-OS/
     ├── kox-panel-autostart       guarded panel daemon start
     ├── kox-mako-autostart        socket-gated notification daemon start
     ├── kox-pulse-autostart       pipewire-pulse guard
+    ├── kox-record                wf-recorder toggle (fullscreen / --region via slurp)
+    ├── kox-record-status         Waybar custom/recording JSON indicator
     ├── kox-session-env           D-Bus/systemd session environment publisher
     ├── kox-browser               XDG browser router (reads defaults.lua)
     ├── kox-private-browser       incognito window of the configured browser
@@ -199,6 +201,7 @@ Lua API notes:
 - Single-instance contract: shared `flock` with `kox-scale`, duplicate collapse, child lock fd closed, wait for the old bar to exit. A scale change must never produce two bars.
 - Bluetooth lockstep: `kox-bt-watcher` writes `$XDG_RUNTIME_DIR/kox-bt-state.json` and signals Waybar signal `8` (`SIGRTMIN+8`). Both real and ghost Bluetooth widgets read the same file, so the notch never moves.
 - Wi-Fi, battery and Bluetooth retain a 5 s interval only as startup/fallback. Everything else is native/event-driven.
+- `custom/recording` lives in `modules-right` (not the centred ghost cluster, so the notch balance is untouched) and is the one deliberate 2 s poll exception: `kox-record-status` only tests `$XDG_RUNTIME_DIR/kox-record.pid` for a live PID and prints nothing while idle, hiding the module.
 
 ### 5.3 `kox-scale`
 
@@ -242,8 +245,9 @@ still owns `"height"`, `theme-scale.css`, and `window#waybar` font size;
 kox-theme owns `theme-accent.css`. `minimal` renders the shipped bar
 structure with restrained spacing/alpha/accent/hierarchy refinements. Choice
 persists in `~/.config/kox/pickers/bar`; `kox update` restores it via
-`kox-bar --restore`. Ghost-notch metrics stay symmetric; no modules added;
-clock stays centred.
+`kox-bar --restore`. Ghost-notch metrics stay symmetric; clock stays centred.
+The `custom/recording` module (§5.9) is defined in every bar-style template
+and in `modules-right`, so a style switch or restore never drops it.
 
 Coverflow:
 
@@ -296,6 +300,7 @@ Direct accent-only palettes (`kox theme blue`, `kox theme pink`) use `themes/<na
 | `kox scale <9-20\|current\|reset\|apply>` | UI scale |
 | `kox lock` | exec `kox-lock` |
 | `kox clipboard` | clipboard history picker (`kox-pickers/kox-clipboard`, cliphist + fuzzel) |
+| `kox record [--region]` | toggle a `kox-record` screen recording (fullscreen, or a slurp-selected region with `--region`); press again to stop |
 | `kox default <role> <app>` | set the `browser`, `terminal`, `fileManager` or `editor` role; writes `~/.config/hypr/defaults.lua` and the XDG associations |
 | `kox suspend` | lock, then suspend through `kox-suspend` (systemd → `systemctl suspend`, OpenRC → `loginctl suspend`/`zzz`) |
 | `kox doctor` | PipeWire, Bluetooth, Waybar and privilege checks |
@@ -345,6 +350,15 @@ Never replace this with a naive copy. The Emergency Mode incident on 2026-11-22 
 - **fuzzel 1.15 has no `--preview` pane.** Passing it makes fuzzel exit 1 with `error: --preview: invalid option` — the same exit code as a cancelled picker, so `|| exit 0` swallowed the failure and `SUPER + V` looked like a dead bind. The picker now captures fuzzel's stderr and reports it; only a silent exit is treated as a cancel.
 - `cachy-clipboard` (inherited alias) delegates to `kox-pickers/kox-clipboard`. The old implementation piped the picked *text* into `cliphist decode`, which only accepts an entry *id*.
 
+**Screen recording**
+
+- `kox-record` toggles a `wf-recorder` recording: first press starts it (fullscreen, or the `slurp` region with `--region`), the next press stops it. A second invocation stops regardless of `--region`.
+- Output: `~/Videos/Recordings/rec_YYYYMMDD_HHMMSS.mp4`. State: `$XDG_RUNTIME_DIR/kox-record.pid` holds the recorder PID; a stale/dead PID file is cleared and treated as "not recording".
+- Stopping sends `SIGINT` so `wf-recorder` flushes and closes the MP4 cleanly (bounded wait, then `SIGTERM`); toggles are serialised with a `flock` in `$XDG_RUNTIME_DIR` whose fd the recorder does not inherit, and a recorder that exits immediately is reported as a failure instead of leaving a phantom PID file. Notifications: "Recording Started" / "Recording Stopped" (plus the output path / failure reason).
+- Binds: `SUPER + SHIFT + R` (fullscreen) and `SUPER + SHIFT + ALT + R` (`--region`) in `bindings.lua`; the legacy `ALT + Print` → `cachy-screenrecord` toggle is unchanged and independent (separate state dir and output).
+- Waybar: `custom/recording` in `modules-right` runs `kox-record-status` every 2 s — the deliberate exception to the no-new-polling rule, since it only stats the PID file. While recording it shows a pulsing red `󰑊` ("Recording in progress"); idle it prints nothing and the module hides. The module and its `#custom-recording.recording` pulse CSS ship in `.config/waybar/` and in every bar-style's `config.template` / `style.template.css`, so `kox-bar` renders keep it.
+- `wf-recorder`, `slurp` and `libnotify` are already in `install.sh`'s package list (`PACKAGES_COMMON`).
+
 **Idle management**
 
 - `hypridle` reads `~/.config/hypr/hypridle.conf`: dim at 2 min, lock at 5 min, lock + suspend at 15 min. Waking up always lands on a locked screen.
@@ -375,6 +389,7 @@ Never replace this with a naive copy. The Emergency Mode incident on 2026-11-22 
 | `/tmp/kox-waybar.log` | `kox-waybar-autostart` | bar boot timeline |
 | `/tmp/kox-mako.log` | `kox-mako-autostart` | notification daemon boot timeline |
 | `$XDG_RUNTIME_DIR/kox-scale-boot.log` | `kox-scale` | per-boot scale verdict |
+| `$XDG_RUNTIME_DIR/kox-record.pid` | `kox-record` | PID of the running `wf-recorder`; presence + liveness drives the Waybar recording indicator |
 | `~/.cache/kox/pickers/themes/*.png` | `kox-theme` | generated preview cards |
 
 State files are **live-only**. They are not in the repo and must not be overwritten by deployment.
@@ -454,7 +469,7 @@ bash -n .local/bin/kox-pickers/kox-theme
 Hyprland --verify-config
 hyprctl reload
 hyprctl configerrors          # empty string means clean
-hyprctl binds -j | jq length  # baseline 116
+hyprctl binds -j | jq length  # baseline 118
 ```
 
 For a cross-mounted tree, set `HOME` to the target home before `Hyprland --verify-config`.
@@ -679,3 +694,34 @@ New to the repo? Read this file in full, then:
 5. Commit atomically (`Fix:` / `Feat:` / `Chore:`) and push to `origin main`.
 
 Hard rules in one line: edit the repo; never use `cp -aT --remove-destination`; preserve live-only state (theme, accent, wallpaper, cursor, ui-scale); keep the rescue bind contract; support both init systems by detection; no new Waybar polling loops; do not reboot or repartition without asking.
+
+---
+
+## 13. OpenCode + NVIDIA NIM (session tooling)
+
+OpenCode is configured at `~/.config/opencode/opencode.json` with the custom
+`nvidia` provider (`https://integrate.api.nvidia.com/v1`, key from
+`~/.config/opencode/nvidia.key`, `timeout: 180000`). Models: MiniMax M3.1 Flash
+(`minimaxai/minimax-m3.1-flash`, default), Kimi K3.1 Pro
+(`moonshotai/kimi-k3.1-pro`) and Step 5 Preview
+(`stepfun-ai/step-5-preview`). Preserve the Kimi and Step entries when editing
+this file.
+
+Measured 2026-12-17 with a direct streaming `curl` (not through OpenCode), model
+`minimaxai/minimax-m3.1-flash`: HTTP 200 on every run, no 429/529; first-token
+latency 0.6–10.9 s; sustained throughput 11–54 tok/s on 512-token generations,
+with short bursts up to ~140 tok/s. A short `opencode run` completed in 5.8 s
+without aborting, and all three models are registered.
+
+**Realistic expectation:** ~30–40 tok/s sustained (and ~15 s TTFT) is the normal
+free-tier baseline, consistent with NVIDIA NIM's free-tier limits and the
+published median. The 200+ tok/s figure was a transient burst on a lightly
+loaded worker, not a sustainable speed. For this symptom do not install a proxy
+(`nim-proxy` / OpenVidia), change the base URL, or chase the burst: no rate
+limiting or overload was observed. MiniMax M3.1 Flash is a reasoning model and
+can spend a 512-token budget entirely on `reasoning_content` before emitting
+answer text, so a long silent-looking generation is model behaviour, not a
+client timeout. One historical `Timed out waiting for response headers` error
+(2026-12-15) is in the OpenCode log but did not reproduce; if a genuinely long
+request ever trips OpenCode's timeout, adjust `timeout` / `headerTimeout` /
+`chunkTimeout` in the provider settings rather than adding a proxy.

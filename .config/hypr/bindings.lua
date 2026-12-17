@@ -163,6 +163,10 @@ safe_bind(mainMod .. " + CTRL + V", hl.dsp.exec_cmd(clipboard_picker))
 safe_bind("Print", hl.dsp.exec_cmd("cachy-screenshot fullscreen"))
 safe_bind(mainMod .. " + CTRL + C", hl.dsp.exec_cmd("cachy-screenshot region"))
 safe_bind("ALT + Print", hl.dsp.exec_cmd("cachy-screenrecord"))
+-- kox-record: wf-recorder toggle (see ARCHITECTURE.md §5.9). Pressing either
+-- bind again stops the recording; --region picks the area with slurp first.
+safe_bind(mainMod .. " + SHIFT + R", hl.dsp.exec_cmd("kox-record"))
+safe_bind(mainMod .. " + SHIFT + ALT + R", hl.dsp.exec_cmd("kox-record --region"))
 safe_bind(mainMod .. " + Print", hl.dsp.exec_cmd("hyprpicker -a"))
 
 ------------------
