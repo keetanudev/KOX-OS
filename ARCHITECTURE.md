@@ -99,7 +99,7 @@ These are hard constraints. Breaking one is a regression even if the feature “
 KOX-OS/
 ├── ARCHITECTURE.md               ← this file
 ├── README.md                     user-facing overview
-├── bar-styles/                   kox-bar curated templates (minimal/dense/floating/accent-line)
+├── bar-styles/                   kox-bar curated templates (minimal/dense/floating/accent-line/full)
 ├── OMARCHY_HOTKEY_MAPPING.md     Omarchy → K.OX keybind mapping reference
 ├── install.sh                    idempotent installer / deployer
 ├── .bash_profile                 guarded TTY1 Hyprland autologin
@@ -230,7 +230,7 @@ Entry points:
 - `kox theme <name>` → apply a named theme
 - `kox wallpaper` → coverflow wallpaper picker
 - `kox cursor` → cursor picker
-- `kox bar` → bar-style picker (minimal/dense/floating/accent-line; `kox bar <name>`; `kox bar --restore`)
+- `kox bar` → bar-style picker (minimal/dense/floating/accent-line/full; `kox bar <name>`; `kox bar --restore`)
 
 **Bar rendering model (a): full ownership.** The active `kox bar` style renders
 `bar-styles/<name>/{config.template,style.template.css}` over
@@ -365,7 +365,7 @@ Never replace this with a naive copy. The Emergency Mode incident on 2026-11-22 
 | `~/.config/kox/pickers/accent` | `kox` / `kox-theme` | accent-only palette name (e.g. `blue`) |
 | `~/.config/kox/pickers/wallpaper` | `kox-wallpaper` | absolute path to the saved wallpaper |
 | `~/.config/kox/pickers/cursor` | `kox-cursor` | cursor theme name |
-| `~/.config/kox/pickers/bar` | `kox-bar` | bar style name (minimal/dense/floating/accent-line; seeded `minimal`) |
+| `~/.config/kox/pickers/bar` | `kox-bar` | bar style name (minimal/dense/floating/accent-line/full; seeded `minimal`) |
 | `~/.config/waybar/theme-accent.css` | `kox-theme` | generated `@define-color accent_color` |
 | `~/.config/waybar/theme-scale.css` | `kox-scale` | generated scale CSS |
 | `~/.config/kox-panel/scale.css` | `kox-scale` | generated panel scale CSS |

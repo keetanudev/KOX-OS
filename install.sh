@@ -586,7 +586,7 @@ preflight() {
     [[ -d "$REPO_DIR/bar-styles" ]] ||
         die "Repository is incomplete: missing $REPO_DIR/bar-styles (kox bar would have no styles)"
     local bar_style
-    for bar_style in minimal dense floating accent-line; do
+    for bar_style in minimal dense floating accent-line full; do
         [[ -r "$REPO_DIR/bar-styles/$bar_style/config.template" ]] ||
             die "Repository is incomplete: missing bar-styles/$bar_style/config.template"
         [[ -r "$REPO_DIR/bar-styles/$bar_style/style.template.css" ]] ||

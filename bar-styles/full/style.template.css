@@ -1,0 +1,175 @@
+@import url("theme-scale.css");
+@import url("theme-accent.css");
+
+/* Conventional edge-to-edge surface. Height and font size remain owned by
+   kox-scale; the accent remains owned by kox-theme. */
+window#waybar {
+    background: rgba(24, 26, 32, 0.94);
+    background-color: rgba(24, 26, 32, 0.94);
+    border: none;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+    color: #f8f8f2;
+    font-family: "JetBrainsMono Nerd Font";
+}
+
+window#waybar > box {
+    background: transparent;
+    background-color: transparent;
+    margin: 0;
+    padding: 0;
+}
+
+* {
+    min-height: 0;
+    min-width: 0;
+}
+
+.modules-left,
+.modules-center,
+.modules-right {
+    background: transparent;
+    border: none;
+    margin: 0;
+    padding: 0;
+}
+
+/* Workspaces occupy the left zone. The ghost instance on the right uses the
+   same metrics but no paint, preserving the notch-balancing contract. */
+#workspaces {
+    background: transparent;
+    border: none;
+    margin: 0;
+    padding: 0 calc(5px * __SCALE__ / 11);
+}
+
+#workspaces button {
+    background: transparent;
+    border: none;
+    border-bottom: calc(2px * __SCALE__ / 11) solid transparent;
+    border-radius: 0;
+    min-width: calc(14px * __SCALE__ / 11);
+    padding: 0 calc(5px * __SCALE__ / 11);
+    color: rgba(248, 248, 242, 0.72);
+    font-weight: normal;
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+#workspaces button:hover {
+    background-color: rgba(255, 255, 255, 0.06);
+    color: #f8f8f2;
+}
+
+#workspaces button.occupied {
+    color: #f8f8f2;
+    font-weight: 700;
+}
+
+#workspaces button.active,
+#workspaces button.active:hover {
+    background-color: alpha(@accent_color, 0.14);
+    border-bottom-color: @accent_color;
+    color: @accent_color;
+    font-weight: 700;
+}
+
+#clock {
+    background: transparent;
+    color: #f8f8f2;
+    font-weight: 700;
+    letter-spacing: 1px;
+    margin: 0;
+    padding: 0 calc(14px * __SCALE__ / 11);
+}
+
+/* Right-side status modules. Shared rules also match their ghost IDs, so
+   padding, borders and typography remain exact width mirrors. */
+#custom-wifi,
+#custom-bluetooth,
+#pulseaudio,
+#custom-battery,
+#custom-power {
+    background: transparent;
+    border: none;
+    border-radius: 0;
+    color: rgba(248, 248, 242, 0.82);
+    font-weight: normal;
+    letter-spacing: 0;
+    margin: 0;
+    padding: 0 calc(6px * __SCALE__ / 11);
+    transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+#custom-wifi,
+#custom-bluetooth {
+    font-size: inherit;
+}
+
+#custom-wifi:hover,
+#custom-bluetooth:hover,
+#pulseaudio:hover,
+#custom-battery:hover,
+#custom-power:hover {
+    background-color: alpha(@accent_color, 0.10);
+    color: #f8f8f2;
+}
+
+/* Invisible width mirrors: retain layout metrics while suppressing all paint,
+   including hover outlines. */
+#custom-bluetooth.ghost,
+#custom-bluetooth.ghost:hover,
+#custom-wifi.ghost,
+#custom-wifi.ghost:hover,
+#pulseaudio.ghost,
+#pulseaudio.ghost:hover,
+#custom-battery.ghost,
+#custom-battery.ghost:hover {
+    color: transparent;
+    background-color: transparent;
+    border-color: transparent;
+}
+
+#workspaces.ghost {
+    opacity: 0;
+}
+
+#workspaces.ghost,
+#workspaces.ghost button,
+#workspaces.ghost button:hover,
+#workspaces.ghost button.active,
+#workspaces.ghost button.active:hover {
+    color: transparent;
+    background-color: transparent;
+    border-color: transparent;
+}
+
+/* Recording stays on the far right and never participates in center layout. */
+#custom-recording.recording {
+    color: #ff5555;
+    background-color: rgba(255, 85, 85, 0.15);
+    border: 1px solid rgba(255, 85, 85, 0.35);
+    border-radius: calc(4px * __SCALE__ / 11);
+    margin: calc(2px * __SCALE__ / 11) calc(4px * __SCALE__ / 11) calc(2px * __SCALE__ / 11) 0;
+    padding: 0 calc(6px * __SCALE__ / 11);
+    animation: kox-recording-pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes kox-recording-pulse {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0.35;
+    }
+}
+
+tooltip {
+    background-color: rgba(24, 26, 32, 0.98);
+    border: 1px solid alpha(@accent_color, 0.35);
+    border-radius: calc(6px * __SCALE__ / 11);
+}
+
+tooltip label {
+    color: #f8f8f2;
+    font-family: "JetBrainsMono Nerd Font";
+    padding: calc(2px * __SCALE__ / 11) calc(4px * __SCALE__ / 11);
+}

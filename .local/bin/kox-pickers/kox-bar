@@ -38,7 +38,7 @@
 # invisible ghost with identical metrics; clock stays dead-centre. No
 # modules added or removed; no reordering. Curated styles: minimal
 # (shipped baseline + restrained refinements; default), dense, floating,
-# accent-line.
+# accent-line, full (traditional edge-to-edge left/center/right bar).
 #
 # State: ~/.config/kox/pickers/bar  (style name; "minimal" when unset)
 #
@@ -343,6 +343,7 @@ PYEOF
     dense)      vf="drawbox=x=150:y=115:w=180:h=70:t=fill:color=0x${acc}" ;;
     floating)   vf="drawbox=x=120:y=90:w=240:h=120:t=3:color=0x${acc},drawbox=x=130:y=100:w=220:h=100:t=fill:color=0x1C1E27" ;;
     accent-line) vf="drawbox=x=140:y=180:w=200:h=6:t=fill:color=0x${acc}" ;;
+    full)       vf="drawbox=x=0:y=0:w=480:h=60:t=fill:color=0x1C1E27,drawbox=x=0:y=58:w=480:h=2:t=fill:color=0x${acc},drawbox=x=20:y=20:w=60:h=20:t=fill:color=0x${acc},drawbox=x=200:y=20:w=80:h=20:t=fill:color=0x${acc},drawbox=x=400:y=20:w=60:h=20:t=fill:color=0x${acc}" ;;
     minimal)    vf="drawbox=x=140:y=110:w=200:h=80:t=fill:color=0x1C1E27,drawbox=x=140:y=110:w=200:h=80:t=3:color=0x${acc},drawbox=x=140:y=110:w=200:h=12:t=fill:color=0x${acc}" ;;
   esac
 
