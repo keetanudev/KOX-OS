@@ -219,6 +219,11 @@ window#waybar > box {
 
 #workspaces.ghost {
     opacity: 0;
+    /* Trim the trailing invisible allocation so the visible status
+       capsule ends a consistent ~10px inset from the right edge, like
+       the workspace capsule on the left. The ghost itself is unchanged
+       internally; it simply overflows invisibly past the bar end. */
+    margin-right: calc(-77px * __SCALE__ / 11);
 }
 
 #workspaces.ghost,
