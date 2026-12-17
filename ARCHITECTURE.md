@@ -2,7 +2,7 @@
 
 **Read this entire file before changing anything.** It is the persistent brief for any engineer working on K.OX. When this document and the live system disagree, treat the repo as the source of truth and the live system as the symptom: investigate both before overwriting either.
 
-Last updated: **2026-12-13**. Migration baseline: **`b859001`**; verify current HEAD with `git log`.
+Last updated: **2026-12-17**. Migration baseline: **`b859001`**; verify current HEAD with `git log`.
 
 ---
 
@@ -694,3 +694,34 @@ New to the repo? Read this file in full, then:
 5. Commit atomically (`Fix:` / `Feat:` / `Chore:`) and push to `origin main`.
 
 Hard rules in one line: edit the repo; never use `cp -aT --remove-destination`; preserve live-only state (theme, accent, wallpaper, cursor, ui-scale); keep the rescue bind contract; support both init systems by detection; no new Waybar polling loops; do not reboot or repartition without asking.
+
+---
+
+## 13. OpenCode + NVIDIA NIM (session tooling)
+
+OpenCode is configured at `~/.config/opencode/opencode.json` with the custom
+`nvidia` provider (`https://integrate.api.nvidia.com/v1`, key from
+`~/.config/opencode/nvidia.key`, `timeout: 180000`). Models: MiniMax M3.1 Flash
+(`minimaxai/minimax-m3.1-flash`, default), Kimi K3.1 Pro
+(`moonshotai/kimi-k3.1-pro`) and Step 5 Preview
+(`stepfun-ai/step-5-preview`). Preserve the Kimi and Step entries when editing
+this file.
+
+Measured 2026-12-17 with a direct streaming `curl` (not through OpenCode), model
+`minimaxai/minimax-m3.1-flash`: HTTP 200 on every run, no 429/529; first-token
+latency 0.6–10.9 s; sustained throughput 11–54 tok/s on 512-token generations,
+with short bursts up to ~140 tok/s. A short `opencode run` completed in 5.8 s
+without aborting, and all three models are registered.
+
+**Realistic expectation:** ~30–40 tok/s sustained (and ~15 s TTFT) is the normal
+free-tier baseline, consistent with NVIDIA NIM's free-tier limits and the
+published median. The 200+ tok/s figure was a transient burst on a lightly
+loaded worker, not a sustainable speed. For this symptom do not install a proxy
+(`nim-proxy` / OpenVidia), change the base URL, or chase the burst: no rate
+limiting or overload was observed. MiniMax M3.1 Flash is a reasoning model and
+can spend a 512-token budget entirely on `reasoning_content` before emitting
+answer text, so a long silent-looking generation is model behaviour, not a
+client timeout. One historical `Timed out waiting for response headers` error
+(2026-12-15) is in the OpenCode log but did not reproduce; if a genuinely long
+request ever trips OpenCode's timeout, adjust `timeout` / `headerTimeout` /
+`chunkTimeout` in the provider settings rather than adding a proxy.
