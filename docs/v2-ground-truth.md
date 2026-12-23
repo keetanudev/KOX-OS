@@ -1,0 +1,374 @@
+# K.OX v2 — Ground Truth (Step 0, re-derived from source)
+
+**Status:** Step 0 evidence, updated for Phase 0 (contracts + ownership +
+check-runner skeleton; no implementations). Phase 0 completes with its
+docs commit; Phase 1 requires explicit human go-ahead (see
+`docs/v2-phase-plan.md`).
+**Method:** every value below was re-derived from the working tree at
+`main` HEAD `9bf6ae5` ("Style: shift full bar widgets right for consistent
+insets"), this machine (`ved`, Artix/OpenRC). Numbers quoted in the handoff
+prompt or blueprint were used only as search hints, never copied.
+**Phase 0 update (§11):** the human ruled on B-1 and Q1–Q7 before Phase 0
+work began; rulings are recorded there and applied throughout the plan.
+**Authority overlay:** `docs/v2-blueprint.md` (966 lines, read in full) +
+the D1–D12 approval overlay. Where blueprint, prompt, and repo disagree,
+this file records the disagreement instead of resolving it silently.
+
+---
+
+## 0. Environment and git state (verified)
+
+| Fact | Evidence |
+| --- | --- |
+| HEAD `main` | `9bf6ae5` — "Style: shift full bar widgets right for consistent insets" (bar-styles/full only) |
+| Blueprint commit | `cd30757` "Docs: K.OX v2 architecture blueprint" is an ancestor of HEAD |
+| Branches | `main` == `origin/main`, `arch-port` == `origin/arch-port` (rev-list 0/0 both ways) |
+| Ancestry | `git merge-base --is-ancestor main arch-port` → **true**: `main` is a strict ancestor of `arch-port`; arch-port is 38 commits ahead |
+| Working tree | **DIRTY — 5 pre-existing unstaged modifications**, nothing staged, nothing untracked (see §9) |
+| Prompt's "dirty/staged" characterization | **Stale.** At design time (blueprint session) the same class of work was *staged*; today `git diff --cached --name-only` is empty and the 5 files are unstaged. The restriction (never touch them) is unchanged; the mechanism (explicit-path staging only) is unaffected. |
+| No AGENTS.md / CONTRIBUTING | `glob` found neither. Conventions are ARCHITECTURE.md + in-file comments. |
+| Test surface | Pre-Phase-0: `tests/` contained only `visual-test.sh` (eyeball launcher). Phase 0 adds the `tests/check.sh` skeleton (Q5; real rows land Phase 2) |
+
+## 1. Actual v1 motion values (re-derived)
+
+### 1.1 Hyprland — `.config/hypr/looknfeel.lua` (lines 51–82)
+
+| Item | Actual value |
+| --- | --- |
+| Curve `koxOutExpo` | bezier points `{ {0.16, 1.0}, {0.3, 1.0} }` |
+| Curve `koxOutCubic` | bezier points `{ {0.05, 0.9}, {0.1, 1.0} }` |
+| Leaves `windows`, `windowsIn`, `windowsOut`, `workspaces` | `speed = 2.5`, `bezier = "koxOutCubic"`, `style = "slide"` |
+| Leaf `layers` | `speed = 2`, `bezier = "koxOutExpo"`, `style = "fade"` |
+| Layer rule `fuzzel` | `animation = "fade"` |
+| Layer rule `notifications` | `animation = "slide right"` |
+| File comment | "Speeds are in 100 ms units" → 2.5 = 250 ms, 2 = 200 ms **by the file's own convention** |
+
+### 1.2 Runtime check — `.local/bin/kox`
+
+- `KOX_ANIM_SPEED="2.5"`, `KOX_LAYER_SPEED="2"` (lines 481–482).
+- `animation_speed()` parses `hyprctl animations` output (`name:`/`speed:` awk).
+- `verify_animations()` (line 504): greps deployed `looknfeel.lua` for
+  `animation = "slide right"`, skips when no `HYPRLAND_INSTANCE_SIGNATURE`,
+  reloads once if stale, prints `hyprctl configerrors`.
+- **Live probe this session:** `hyprctl animations` output did not match the
+  parser's expected shape (zero leaves printed), while `hyprctl configerrors`
+  was empty and `hyprctl binds -j | jq length` returned **118**.
+  *UNVERIFIED:* whether the empty animations parse is a live-session quirk
+  or a format drift — Phase 2 must handle "unparseable" as its own row state
+  (SKIP-with-reason), never as PASS.
+
+### 1.3 CSS / panel / QML / OSD (all re-derived)
+
+| Surface | Actual values (source) |
+| --- | --- |
+| Waybar workspace buttons (`.config/waybar/style.css:62-63`, all 5 bar templates) | `transition: all 0.2s, background-color 0.25s cubic-bezier(0.05, 0.9, 0.1, 1.0)` — the bezier **is** `koxOutCubic`; the `all` leg has no curve (CSS default `ease`) |
+| Waybar pills hover (`style.css:137,182`; ×2 per template ×5) | `transition: background-color 0.15s ease` — 150 ms, CSS `ease` keyword |
+| Waybar recording pulse (`style.css:244`; ×1 per template ×5) | `@keyframes kox-recording-pulse`, `animation: … 1s ease-in-out infinite alternate` |
+| Bar templates | `.config/waybar/style.css` + `bar-styles/{minimal,dense,floating,accent-line,full}/style.template.css` = **6 surfaces** (prompt/blueprint say ×4 — stale, see §7 D-03). All six import `theme-scale.css` + `theme-accent.css` (lines 1–2). All six carry the identical hover/pulse declarations above. |
+| `kox-panel` (`.local/bin/kox-panel:165,825-827`) | `PANEL_TRANSITION_MS = 200`; CSS `.panel` transition `margin-top 200ms cubic-bezier(0.16, 1.0, 0.3, 1.0), opacity 200ms cubic-bezier(0.16, 1.0, 0.3, 1.0)` — bezier **is** `koxOutExpo`. Used for open animation, close finish timeout, and refresh deferral. |
+| `kox-panel` CSS load order (`load_css()`, lines 1047–1075) | built-in `DEFAULT_CSS` (with `%%ACCENT%%` substituted from `theme-accent.css` at load) → `~/.config/kox-panel/style.css` (user overlay, **not in repo**) → `~/.config/kox-panel/scale.css` (generated by kox-scale). Each load installs a *new* CssProvider at increasing priority; references kept alive in `_CSS_PROVIDERS`. SIGHUP → `_reload_css()` (daemon only; standalone panel has no SIGHUP handler). |
+| Coverflow (`.config/kox-pickers/kox-coverflow.qml:31-32`) | `animDur: 200`, `animEase: Easing.OutCubic`; drives `highlightMoveDuration`, card/dot `Behavior` scale+opacity (7 sites). Quit-grace timer 150 ms (line 186), slideshow step 1600 ms (192), test-tour step 700 ms (214). |
+| Lockscreen (`.config/quickshell/lock.qml`) | Veil 200 ms `OutCubic` (149–150); engage timer 220 ms (163); entrance: clock 260 / settle-scale 320 (from 0.97) / date 220 after 90 pause / pill 220 after 170 pause (183–191); exit: pill 90 / date 110 / clock 150 / scale 150→0.985 (201–204); fail flash 60 up + 460 down (219–220), shake 5×45 `OutQuad` (224–228); veil-close 90 (279); focus retries 120/420 (285–286); clock tick 1000 (324); pill color/border `ColorAnimation` 160 (381–382); focus ring 180 (393); status 140 (454). **All literals; no shared constants.** |
+| `kox-osd` (`.local/bin/kox-osd:43-45`) | `HIDE_MS = 1600`, `FRAC_TAU_MS = 50.0`, `OP_TAU_MS = 70.0`; per-frame exponential chase `1-pow(e, -dt/tau)` (278–279); tick removes itself at rest. |
+
+**Tier truth (D1):** v1 has exactly three duration tiers in active CSS/Lua —
+micro 150 (Waybar hover only), fast 200, base 250 — plus the lockscreen's
+choreography literals (90–460) and larger interaction timers (700/1000/1600)
+that are not motion tiers. D1's "150 ms becomes a sanctioned micro tier"
+matches reality; the blueprint's §2.2 proposal to re-curve it to OutCubic is
+**overridden by D1 + hard rule 4 (no retuning)** — see §7 D-01.
+
+## 2. Actual config formats per consumer
+
+| Consumer | Format (actual) | Motion-relevant truth |
+| --- | --- | --- |
+| Hyprland | Lua (`hl.curve`/`hl.animation`/`hl.layer_rule`), entrypoint `hyprland.lua` requires modules with `pcall` | No `@import`/token mechanism exists; `looknfeel.lua` already reads `theme-border` via `io.open` with `pcall` + fallback (lines 11–22) — the established house pattern for runtime/external values |
+| Waybar | JSONC (`config.jsonc`) + CSS with `@import url("theme-*.css")` at lines 1–2 of every stylesheet | `@import` chain is the live mechanism; GTK CSS (Waybar uses GTK3) has **no custom properties** — `var()` is unsupported; transitions must be emitted as literal declarations in a generated file imported last |
+| `kox-panel` | GTK3 CssProvider concatenation (see §1.3 load order) | `load_css()` concatenates strings; a generated motion file slots in exactly like `scale.css` today. GTK3 CSS also lacks `var()`. |
+| Mako | INI-ish flat `key=value` (`.config/mako/config`, 16 lines) | **No duration/animation keys exist** (`default-timeout=3000` is display time, not motion). Inherits Hyprland `layers` via the `notifications` layer rule. D2's "no Mako artifact" is the only honest option. |
+| Fuzzel | INI with `[main]`/`[colors]`/`[border]` (`.config/fuzzel/fuzzel.ini`) | **No animation keys.** `layer=overlay`, inherits Hyprland `layers` via the `fuzzel` layer rule. Same conclusion. |
+| Kitty | `kitty.conf` key-value; managed theme block `# BEGIN KOX theme … # END KOX theme` rewritten by `kox-theme` | Backend marker-block pattern already proven in-repo (the blueprint's preferred `looknfeel.lua` form) |
+| Lockscreen / coverflow | QML (QtQuick), Quickshell | Lockscreen already reads accent at runtime via `FileView` on `theme-accent.css` with `watchChanges` (lines 53–59) — precedent for a QML token file read, if desired |
+| hyprpaper | hyprpaper 0.8.5 schema (`wallpaper { monitor = *; path; fit_mode }`) | Restart-based apply (kill + sleep 0.3 + relaunch) in `kox-wallpaper` |
+
+## 3. Bind count — actual sources (D5)
+
+| Source | Value | Note |
+| --- | --- | --- |
+| Live runtime | `hyprctl binds -j \| jq length` → **118** | This session, live session present |
+| `bindings.lua` statement-initial `safe_bind(` calls | 91 | Includes the 3 workspace-loop sites |
+| Derived max | 91 − 3 loop sites + 30 (3 binds × workspaces 1–10) = **118** | Matches live count exactly → every `safe_bind` currently succeeds, including the `hl.dsp.window.cycle_next` and `hl.dsp.group` guarded blocks and the `send_key_state` clipboard block (all present in this build) |
+| ARCHITECTURE.md | "Baseline bind count \| 118" + §8 `hyprctl binds -j \| jq length  # baseline 118` | Documentation only; **no manifest exists** (see §6) |
+| `KOX_BINDINGS_REGISTERED` | incremented per successful `safe_bind` (bindings.lua:28-33); rescue bind in `hyprland.lua` removed only if all modules load **and** count > 0 | The >0 floor D5 mandates is exactly this existing contract |
+
+D5 implementation truth: expected count must come from a deployed manifest.
+**No such manifest exists anywhere in the repo today** (grep: zero hits for
+`manifest` in `install.sh`; no deploy-time list file is written). The
+manifest's path, format, and writer are therefore new design surface (§7
+D-07, §8 Q2) — the only writer candidates that do not violate
+no-second-owner are `install.sh` (deploy) per D5's own words.
+
+## 4. Actual component owners (re-derived from code, highlights)
+
+Full table is blueprint §6.1; deltas vs blueprint/prompt found this session:
+
+| Component | Actual owner truth |
+| --- | --- |
+| `kox-scale` | Owns generated `theme-scale.css`, panel `scale.css`, waybar `"height"`, kitty `font_size`, fuzzel `:size=`, mako font, GTK text-scaling-factor. One-shot, `write_if_changed()` (cmp-gated atomic `mv`), boot self-heal via `autostart.lua` (`KOX_SCALE_BOOT=1 kox-scale apply`), verdict to `$XDG_RUNTIME_DIR/kox-scale-boot.log`. Already the token-generator host in everything but name. |
+| `kox-theme` | Owns the 7-step cascade (`apply_spec()`): 1 accent CSS + SIGUSR2, 2 fuzzel colors, 3 mako border + `makoctl reload`, 4 kitty managed block + live `kitty @ set-colors`, 5 wallpaper via `kox-wallpaper --set` (skipped under `--restore`), 6 `theme-border` + `hyprctl eval`, 7 GTK gsettings + `settings.ini`. Writes `pickers/theme`, clears `pickers/accent`. `--restore` = 6 steps by design. |
+| `kox` (accent path) | **Dual writer (pre-existing exception):** `cmd_theme` accent-only path writes `pickers/accent` + copies palette CSS to `theme-accent.css` + SIGUSR2 (kox:701,685ff). ARCHITECTURE §6 documents `accent` owner as "`kox` / `kox-theme`". Blueprint §6.2 restates this as `kox-theme` only — **stale**; the exception must be carried into v2 docs unchanged, not "fixed" without approval (see §7 D-08). |
+| `kox-bar` | Full ownership of rendered `config.jsonc` + `style.css`; token pass `__BAR_HEIGHT__/__FONT_SIZE__/__ACCENT__/__SCALE__` (single substitution; unsubstituted token = hard fail; temp files in target dir + `mv -f` before SIGUSR2). `read_accent()` parses `theme-accent.css` today → the D12 "committed accent only" contract is a one-line semantic change (read committed state, not the live file) — but the exact committed-accent source needs a decision (§8 Q4). |
+| `install.sh` | Enumerates **5** bar styles in preflight (`minimal dense floating accent-line full`, line 589). Deploys `.config`, `.local`, `themes/`→`~/.local/share/kox/themes`, `bar-styles/`→`~/.local/share/kox/bar-styles` via `deploy_tree`; preserves `defaults.lua` + `hypridle.conf` via explicit pre-copy/`mv` restore; seeds `ui-scale=10` and `pickers/bar=minimal` only-if-missing; backs up to `~/.config-backup-<epoch>`. |
+| `kox-lock` | `flock -n` on `$XDG_RUNTIME_DIR/kox-lock.lock` (fd held for lock lifetime); primary Quickshell `lock.qml`, `hyprlock` fallback on any failure. **Precedent for D12's picker flock idiom.** |
+| `kox-coverflow` wrapper | env-in (`KOX_CF_JSON/OUT/TITLE/INITIAL`, optional `KOX_CF_COLORFILTER/ACCENT/TEST*`), `/tmp/kox-cf-$$-$RANDOM.out` result out; exit 0 select / 2 cancel / 1 Quickshell-missing-or-failed. QML writes result via detached `sh -c printf` then 150 ms quit timer. |
+| `kox-panel` daemon | Unix socket `$XDG_RUNTIME_DIR/kox-panel.sock`; SIGHUP→`_reload_css()` (daemon path only, lines 2979–2995); standalone one-shot panel has no SIGHUP handler. Accent text color comes from `theme-accent.css` parsed per `load_css()`. |
+
+## 5. Actual state paths (live-only, re-derived)
+
+| Path | Owner | Notes |
+| --- | --- | --- |
+| `~/.config/kox/ui-scale` | kox-scale | Live machine: `10` |
+| `~/.config/kox/pickers/{theme,theme-border,wallpaper,cursor,bar}` | respective pickers | Live `bar` = `floating` (differs from repo seed `minimal` — by design, live state wins) |
+| `~/.config/kox/pickers/accent` | kox **and** kox-theme (see §4) | Absent on this machine (theme path active) |
+| `~/.config/waybar/theme-{accent,scale}.css`, `~/.config/kox-panel/scale.css` | kox-theme / kox-scale | Generated; committed copies exist in repo as shipped defaults |
+| `~/.config/kitty/kitty.conf` (managed block + `font_size`) | kox-theme / kox-scale split | Live kitty socket `unix:@kox-kitty` |
+| `~/.config/gtk-{3,4}.0/settings.ini` | kox-theme | + gsettings live values |
+| `$XDG_RUNTIME_DIR/kox-bt-state.json` | kox-bt-watcher | Waybar signal 8 |
+| `/tmp/kox-waybar.log`, `/tmp/kox-waybar.lock`, `/tmp/kox-mako.log` | autostart wrappers | **Hardcoded `/tmp`** (not XDG_RUNTIME_DIR) — sandbox tests must account for this (see §7 D-11) |
+| `$XDG_RUNTIME_DIR/kox-scale-boot.log` | kox-scale | Per-boot verdict |
+| `$XDG_RUNTIME_DIR/kox-record.pid` | kox-record | Drives Waybar recording indicator |
+| `/tmp/kox-cf-*.out`, `/tmp/kox-kitty-colors.*` | coverflow / kox-theme | Transient IPC/temp |
+| **Do not exist yet** (grep-verified absence): `~/.local/state/kox/rollback.json`, `~/.local/state/kox/preview.json`, `$XDG_RUNTIME_DIR/kox/preview/`, `$XDG_RUNTIME_DIR/kox/picker.lock`, any deploy manifest | — | All are new v2 surface per D4/D8/D12/D5; owners per overlay (X4 rows) |
+
+Repo `.gitignore` contains `state/` (line 6) — a bare `state/` path pattern.
+It does not cover `~/.local/state` (outside repo) and must not be relied on
+for in-repo fixture dirs without checking (see §7 D-10).
+
+## 6. Branch truth
+
+| Fact | Evidence |
+| --- | --- |
+| `main` is ancestor of `arch-port` | `merge-base --is-ancestor` → true; 0 behind / 38 ahead |
+| `main..arch-port` diff (7 files) | `install.sh` (+204), `cachy-powermenu` (29 changed), `plymouth/themes/kox/{kox.plymouth,kox.script,kox-bar.png,kox-x.png}`, `scripts/remove-plymouth.sh` |
+| Plymouth on `main` | **absent** (ls-tree empty) — arch-port-only, as designed |
+| Merge-forward risk | `install.sh` diverges by 204 lines on arch-port. Every shared `install.sh` phase (Phase 6 dry-run walker is the big one) will touch the same file on both branches. Merge-forward conflicts are **expected**, not exceptional; Phase 6 must be planned as two-sided work, and "merge forward" is a manual resolution step, never a blind merge. |
+| `cachy-powermenu` | arch-port carries the systemd variant; any shared touch to that file needs the same care (no v2 phase currently plans to touch it) |
+
+## 7. Discrepancies — prompt/blueprint vs repo (decisions needed)
+
+Severity: **BLOCKER** = phase cannot proceed as written; **DECIDE** = needs a
+human ruling recorded before that phase; **NOTE** = carried-forward
+correction, no ruling needed.
+
+| # | Sev | Discrepancy | Evidence | Effect |
+| --- | --- | --- | --- | --- |
+| D-01 | DECIDE | Blueprint Phase 1a proposes re-curving Waybar hover 150 ms `ease` → OutCubic bezier. D1 + hard rule 4 ("preserve v1 feel exactly, no retuning") forbid it: 150 ms `ease` is now a **sanctioned micro tier**. | §1.3; overlay D1 | Phase 1a shrinks to checker+tokenization with **zero value changes**. Blueprint §2.2's `motion.interact` row and Phase 1 text are superseded by D1. Confirm this reading. |
+| D-02 | DECIDE | D1: "Lockscreen literals map to existing tiers." But lockscreen uses 90/110/120/140/160/170/180/220/260/320/420/460 — none are 150/200/250 except veil 200. Mapping them **to tiers changes values** (retuning, forbidden); mapping them **as named exceptions** contradicts "map to tiers". | §1.3 lockscreen inventory | Phase 1 must either (a) name each lockscreen literal as its own token (values preserved, tiers untouched), or (b) register lockscreen choreography as a sanctioned-exception family in the token file (X3 registry). (b) is cleaner and consistent with the shake precedent. Needs ruling: which lockscreen values, if any, are tier-mapped vs exception-registered? |
+| D-03 | NOTE | Bar-style count is **5** (`full` added in `541eb16`), not 4. Blueprint §2.5/§6 and ARCHITECTURE §5.4 say "minimal/dense/floating/accent-line". `install.sh:589` and `ls bar-styles/` agree on 5. | §1.3, §4 | Every "×4 templates" statement becomes ×5 (+ shipped `.config/waybar/style.css` = 6 surfaces). Phase 1/2 greps and Phase 6 preflight must enumerate from the tree, never a hardcoded list. |
+| D-04 | DECIDE | D2: "Generated artifacts are committed" + regen check `git diff --exit-code`. But the natural artifact targets are **live-only generated files** (`theme-scale.css` pattern: repo copies are shipped *defaults*, live values regenerated at runtime by kox-scale from `ui-scale`). A committed artifact that is also runtime-regenerated from live state will **always diff** unless the regen check regenerates into a sandbox HOME. | `theme-scale.css`/`scale.css` today: committed defaults exist *and* kox-scale rewrites them live | Regen check needs a defined sandbox protocol (temp HOME + token file copy → generate → diff against committed artifacts). Also: which artifacts are committed-vs-live-only must be decided per consumer (§8 Q1). |
+| D-05 | DECIDE | D2 artifacts for QML consumers (coverflow `animDur`, lockscreen literals-to-be-named): QML cannot consume CSS/Lua artifacts. Options: (a) literals kept in QML, contract-grep verifies equality with token file (blueprint §2.3's proposal); (b) QML `FileView` runtime read (lockscreen already does this for accent). (a) makes "generator emits whatever format each consumer reads" partially false for QML. | §1.3, §2 | Phase 1 design must pick per QML file. (a) is lower-risk (no runtime file-watch on the lock path — a lockscreen that depends on a readable token file at unlock time is a safety question). Recommend (a) + greps; needs ruling because D2's wording implies (b)-style emission. |
+| D-06 | DECIDE | D6 lock probe: `KOX_LOCK_DRY=1` does **not** give a config-load-only probe. `lock.qml` in dry mode maps a real `Window` (720p, `WindowStaysOnTopHint`, `FramelessWindowHint`) and its `Component` runs `enterFx` + focus timers. There is no headless/offscreen validation mode in the file today. With a timeout-kill wrapper the window *does* appear briefly on screen. D6: "leave no surface on screen… If you cannot guarantee no-grab, downgrade it to opt-in and report." | `lock.qml` lines 285–286, 477–493; dry-run window visible unless… `visible: root.dryRun` | **Finding: no-grab/no-surface cannot be guaranteed with the existing dry-run path.** Per D6's own escape hatch, the probe must default to **opt-in only** (`--lock-probe` explicit), presence+executability everywhere else. No code written yet; ruling requested (§8 Q3). |
+| D-07 | BLOCKER (Phase 2/5/6) | D5 manifest: no deploy manifest exists; path, format, schema, and the *expected-count derivation* (from manifest? from `bindings.lua` parse? from `hyprctl binds` at deploy time?) are all unspecified. D5 says "written by deploy, never by doctor" and "expected count comes from the deployed manifest" — but deploy (`install.sh`) currently writes no manifest and the checker (doctor, in `kox`) must read one that a *different* machine/user may not have (fresh install pre-first-deploy). | §3, §5 | Phase 2 cannot implement check #4 beyond `>0` until: path (proposal: `~/.local/state/kox/manifest` alongside rollback.json — **new owner question**: install.sh writes, kox reads; X4 must gain a row), format (proposal: `key=value` lines to stay dependency-free in bash), derivation (proposal: count `safe_bind` executions is impossible statically due to guards/loops — deploy-time `hyprctl binds -j \| jq length` is the only exact source, but deploy may run with **no session** (fresh install, `reload_hyprland_if_running` already handles that case) → manifest must support `binds=unknown` and checker must SKIP-with-reason, not WARN, in that case). Needs a recorded decision (§8 Q2). |
+| D-08 | NOTE | `pickers/accent` has **two writers** (`kox` cmd_theme + `kox-theme` rm/write paths) — pre-existing, documented in ARCHITECTURE §6. Blueprint §6.2 says `kox-theme` only (stale). X4/no-second-owner must carry this as a documented pre-existing exception; v2 must not add a third writer. | §4 | Docs correction in Phase 0; no behavior change. |
+| D-09 | DECIDE | "Check runner" (overlay §5: "run the check runner + contract greps + regen check" after every phase) **does not exist**. Only `tests/visual-test.sh`, which is an eyeball launcher (opens kitty/fuzzel — a live-session surface, unusable in sandbox/CI-style runs). | §0 | Phase 0/1 must define the runner: name, location (proposal: `tests/check.sh`, repo-side only, never deployed — `.local/` deploy would ship it if placed under `.local/bin`), contents (`bash -n` sweep, contract greps, regen check, sandbox manifest test per X1). Needs ruling on location/name (§8 Q5). |
+| D-10 | NOTE | `.gitignore` has bare `state/` — matches any `state/` dir at any depth. Sandbox fixtures under `tests/` must use a name that is either ignored-on-purpose or cleaned up; a fixture named e.g. `tests/state/` would be silently gitignored (good) but invisible to `git status` proof (bad for §7.4 confirmations). Prefer `/tmp`-based fixtures (overlay §2.3 sanctions `XDG_*` overrides) + explicit cleanup. | §5 | Test-hygiene rule for Phases 1–6. |
+| D-11 | NOTE | Several runtime paths are **hardcoded `/tmp/...`** (waybar/mako logs + lock, coverflow out, kitty colors temp) and **do not honor `XDG_RUNTIME_DIR`**. Sandbox isolation via XDG overrides is therefore partial: the dry-run manifest-identical test (Phase 6) must run with a private `TMPDIR` *and* accept that `/tmp/kox-*.lock` handles may collide with the live session's. Dry-run (read-only walker) must not open those locks at all. | §5 | Phase 6 test design constraint; noted, not a blocker. |
+| D-12 | DECIDE | Blueprint Phase 5 verification ("update → rollback drill on the dev box") vs overlay §1 NOT APPROVED: "`kox rollback` or a live theme commit on the real machine" and "anything that kills the running session". A real rollback drill **deploys** (rewrites `~/.config`, reloads Hyprland). It cannot run in Phase 5 as blueprinted without violating the envelope. | Overlay §1 vs blueprint Phase 5 | Phase 5 verification must be re-scoped to sandbox-only (fixture HOME + fixture git repo) unless the human grants a drill exception. Sandbox drill can still prove: journal write, refusal rules, checkout-to-scratch + `git archive` preflight, swap semantics. It cannot prove live-session deploy. Needs ruling (§8 Q6). Same applies to blueprint Phase 3's "manual browse" verification — sandbox QML tour (`KOX_CF_TESTDIR`) covers logic; live eyeball is the human's, reported UNVERIFIED-by-agent. |
+| D-13 | NOTE | Blueprint §2.5/Hyprland row + D2 imply a generated Lua artifact. `looknfeel.lua` is a *deployed config file* edited by deploy (atomic rename). If kox-scale generates a Lua include at runtime, deploy overwrites it and boot `kox-scale apply` must regenerate before Hyprland reads it — but `autostart.lua` runs *after* Hyprland has already parsed `looknfeel.lua` for the session. **A runtime-generated Lua include can never affect the already-loaded session; it only matters across reload+boot ordering.** The marker-block-inside-`looknfeel.lua` form has the same reload semantics issue, milder (file is correct on disk; next reload picks it up). | `autostart.lua` order; `hyprland.lua` module load | Phase 1 must state this honestly: Hyprland consumes tokens **at deploy/reload time** (committed artifact + deploy), not at `kox-scale apply` time. kox-scale generation for Hyprland is therefore a *repo-side/check-time* act, distinct from its runtime legs. This is the sharpest D2 tension; §8 Q1 frames the options. No ruling needed if the human accepts "Hyprland artifact is deploy-time only" — but it must be recorded. |
+| D-14 | NOTE | Live `~/.config/waybar/style.css` on this machine is the **rendered `floating`** style (live state `bar=floating`), while the repo's `.config/waybar/style.css` is the shipped default. Repo-vs-live diffs in that file are expected (ARCHITECTURE §7 "live differences") and must not be "synced" as fixes. Phase 1 edits to bar CSS go to **templates + shipped default**, verified via `kox-bar` render in sandbox, never by editing live files. | §5 live state | Standing caution for Phases 1/3. |
+| D-15 | NOTE | `hyprctl animations` live parse returned zero leaves this session (§1.2). Either the IPC format differs from the awk parser's assumption in this build, or the call needs instance-signature context the shell lacked. `configerrors` empty + binds 118 prove the session itself is healthy. | §1.2 | Phase 2 check #2 needs a format probe + SKIP-with-reason path. UNVERIFIED which. |
+
+## 8. Questions for the human (blocking Phase 1 design unless noted)
+
+- **Q1 (D-04/D-13) — Artifact commitment model.** For each consumer, is the
+  generated artifact (a) committed in-repo and deployed (Hyprland Lua block,
+  Waybar `theme-motion.css`, panel `motion.css`), regenerated by kox-scale
+  into the *deployed* tree at apply/boot (live-only, not committed), or
+  (b) both: committed canonical copy + runtime regeneration? The regen check
+  only works cleanly under (a) with a sandbox-HOME protocol. Recommendation:
+  **(a) for Hyprland/Waybar/panel CSS** (deploy-time truth; kox-scale regenerates
+  the same bytes — idempotent — but the deployed/committed copy is the
+  contract), QML literals verified by grep (D-05 option (a)). Ruling needed.
+- **Q2 (D-07) — Deploy manifest.** Approve: path `~/.local/state/kox/manifest`
+  (owner: `install.sh` writes at deploy end; `kox` doctor/health reads;
+  X4 row added), `key=value` format with at minimum `binds=<n>|unknown`,
+  `deployed_head=<sha>`, `branch=<name>`, `deployed_at=<epoch>`; derivation =
+  `hyprctl binds -j | jq length` when a session is present at deploy,
+  else `unknown` (checker SKIPs the count, still FAILs on 0). Alternative:
+  derive expected count in the checker by parsing `bindings.lua` (91 sites +
+  loop expansion) — brittle under guards, but needs no writer. Ruling needed.
+- **Q3 (D-06) — Lock probe downgrade.** Accept the finding (dry-run window
+  *does* surface) and downgrade to opt-in `--lock-probe` only, with
+  presence+executability as the default row in all contexts? Or invest in a
+  new no-surface validation mode in `lock.qml` (QML change + behavior risk
+  on the lock path)? Recommendation: **opt-in only**; revisit if a headless
+  Quickshell validation mode is ever added upstream.
+- **Q4 (D12 detail) — "Committed accent" source for `kox-bar`.** Today
+  `read_accent()` reads `theme-accent.css`. Under preview, that file holds
+  the *candidate*. Committed-accent sources: (i) `pickers/theme-border`
+  (first 6 hex of `rrggbbaa`) — always written by commit legs, absent only
+  pre-first-theme; (ii) resolve `pickers/theme` via the `THEMES` table;
+  (iii) a new committed-accent state file (new owner surface — avoid).
+  Recommendation: **(i) with (ii) fallback**, no new state. Ruling needed.
+- **Q5 (D-09) — Check runner.** Approve `tests/check.sh` (repo-only, never
+  deployed) as the runner home: `bash -n` sweep over touched scripts,
+  contract greps (X3 registry), regen check (Q1 protocol), sandbox
+  manifest-identical test (X1, Phase 6+; stub with explicit SKIP until then)?
+- **Q6 (D-12) — Rollback/preview live drills.** Confirm Phase 3/5 verification
+  is sandbox-only under the current envelope (live drills = human-run,
+  reported UNVERIFIED-by-agent), or grant a one-time drill exception for the
+  dev box? Recommendation: **sandbox-only**; the envelope as written forbids
+  the blueprint's drill text.
+- **Q7 (D-01/D-02) — Motion-value freeze confirmation.** Confirm: (a) 150 ms
+  `ease` micro tier stays byte-identical (values *and* curve keyword);
+  (b) lockscreen choreography values are preserved as named tokens or one
+  registered exception family (recommendation: named tokens for the
+  phase/duration literals that map 1:1 today — veil 200, pill 160, ring 180,
+  status 140, exit 90/110/150 — with shake/flash/pause-stagger as registered
+  exceptions). Any value change, however small, needs its own ruling.
+
+## 9. Pre-existing dirty worktree (untouched — evidence)
+
+`git status -sb` at Step 0 (all unstaged, `M` in worktree column; nothing staged):
+
+```
+ M .local/bin/kox
+ M .local/bin/kox-pickers/kox-cursor
+ M ARCHITECTURE.md
+ M CHEATSHEET.md
+ M README.md
+```
+
+Content summary (read via `git diff`, **not** modified): 5 files, +380/−19.
+
+- `kox-cursor` (+371/−12): coverflow cursor picker with stdlib-Python
+  Xcursor preview cards (`~/.cache/kox/pickers/cursors/*.png`), `ColorFilter`
+  hidden; applies via `hyprctl setcursor` + gsettings.
+- `kox` (1 line), `ARCHITECTURE.md`, `CHEATSHEET.md`, `README.md`: cursor
+  picker wording ("fuzzel" → "coverflow… (fallback: fuzzel)") + the new
+  cursors cache row in the state table.
+
+This is coherent, near-complete user work. **Hard rule 1 forbids touching
+it**, and hard rule 2 (one commit per phase) + blueprint Phase 0 (docs
+commit to `ARCHITECTURE.md`/`CHEATSHEET.md`) collide with it: Phase 0's
+files are exactly two of the dirty five. **Step 0 therefore stops here:**
+this document is written but **not committed**, and no phase starts, until
+the human disposes of the dirty five (commit them, or explicitly authorize
+staging them as their own commit). See §10.
+
+## 10. Phase plan (proposed, awaiting go-ahead) and Step 0 blocks
+
+> Phase numbering: blueprint §7 defines Phases 0–6 (7 phases). The overlay
+> says "the blueprint's 7 migration phases" and §5 "execute … in order".
+> This plan keeps blueprint numbering; the earlier session summary's
+> "Phase 5 = installer" was a miscount and is corrected here.
+
+| Phase | Scope (overlay-adjusted) | Commit shape | Verification (agent-runnable) |
+| --- | --- | --- | --- |
+| 0 | Docs/contracts: ARCHITECTURE addendum (tiers per D1, ownership incl. D-08 exception, X4 rows), CHEATSHEET rows **only** for commands that land in later phases (blueprint rule: docs must not promise absent features; so Phase 0 CHEATSHEET = none or health-taxonomy note only if Q7/D7 lands early — recommend none) | 1 docs commit, **blocked by §9** until dirty five disposed | Human read-through; `bash -n` unaffected |
+| 1 | Motion tokens (D1/D2/X3): token file + kox-scale generator legs + committed artifacts per Q1 ruling; lockscreen named tokens/exceptions per Q7; coverflow literals grep-locked; **zero duration/curve value changes** (D-01) | 1 commit (token file + generator + artifacts + consumer wiring). If Q1 splits deploy-time vs runtime artifacts, still 1 commit — splitting would break revertibility | Sandbox regen (temp HOME) + `git diff --exit-code`; contract greps; `bash -n`; `Hyprland --verify-config` on fixture HOME; lockscreen dry-run is human-only (D-06) → UNVERIFIED-by-agent for visuals |
+| 2 | Health runner (X2/D5/D6/D7): one 18-row implementation in `kox` with context policy table (doctor/update/installer/rollback); exit taxonomy 0/1/2/3; binds row per Q2 manifest (SKIP when `unknown`); lock row presence-only (Q3); Plymouth row is Phase 6 tail, **not here** | 1 commit (`.local/bin/kox` only + `tests/check.sh` runner per Q5) | `bash -n`; sandbox doctor against fixture HOME (most rows SKIP/FAIL-by-design on empty fixture — asserted, not eyeballed); live `kox doctor` is **read-only** and permitted? It runs the *deployed* binary, not the new code — new code path verified in sandbox + by inspection only. UNVERIFIED live until human deploys |
+| 3 | Live preview (D3/D4/D12): coverflow debounce hook; `kox-theme` tier split (`--preview` legs 1,2,3,4-live,6 + panel SIGHUP; commit = full v1 cascade byte-identical); marker→snapshot→mutate; `$XDG_RUNTIME_DIR/kox/picker.lock` flock; bar committed-accent contract (Q4) | 1 commit | Sandbox: fixture HOME + fake `hyprctl`/`makoctl`/socket stubs on PATH; Esc-revert byte-equality (`cmp`) per leg file; Enter-commit fixture vs v1 `apply_spec` output; kill-wrapper drill; `--restore` wallpaper-skip re-asserted. QML tour via `KOX_CF_TESTDIR` in sandbox if quickshell runs headless there — else UNVERIFIED |
+| 4 | What-changed summary (X6): `cmd_update` captures OLD_HEAD + appearance snapshot; git/package/appearance/runtime blocks; package block from pacman.log slice (journal) | 1 commit (`.local/bin/kox`) | Sandbox git fixture (temp repo, two commits) → summary names exactly the changed file; up-to-date path; appearance-preserved block |
+| 5 | Rollback (D8/D9): journal write in `cmd_update`; `kox rollback` with swap re-journaling; refusal rules incl. active-preview-marker; package diff stored, guidance printed, never executed | 1 commit (`.local/bin/kox` + CHEATSHEET rollback row — command lands **in this phase**, so the row is allowed) | Sandbox entirely (Q6): fixture repo + fixture HOME; update→rollback→health drill; refusal drills (dirty tree, corrupt journal, non-ancestor, marker-active). **No live deploy drill** |
+| 6 | Installer (D11/X1/X5): `--dry-run` with separate read-only walker (deploy_tree rename loop untouched); post-install report wiring; Plymouth doctor row (arch-port only, marked reboot-required) | Shared: 1 commit on `main`, then merge-forward commit(s) on `arch-port` for the Plymouth tail. **Merge-forward will conflict in `install.sh`** — resolution is part of the phase, reported as such | Sandbox manifest-identical test (populated fixture, symlinked-`.config` fixture, empty fixture) in `tests/check.sh` on every run from now on (X1); `install.sh --dry-run` against fixture HOME (zero-write hash+mtime proof). Live `--dry-run` on the real machine is read-only and CAN be human-run; agent runs fixture-only. Reboot-required: Plymouth splash, first-boot services, TTY1 autologin |
+
+RAM gate (D10): measurement script + baseline template land with Phase 2
+(the runner that consumes them) or Phase 0 docs — recommend Phase 2,
+`tests/ram-baseline/` (script + template with machine/`MemTotal` fields,
+all values empty/UNVERIFIED until the human runs it on ved + checkmate).
+No numbers are claimed anywhere in v2 until then.
+
+### Step 0 conclusion — STOP, awaiting human
+
+1. **Blocker B-1 (worktree):** the dirty five (§9) block every phase commit
+   and Phase 0 outright (same files). Human action needed: commit them
+   (recommended — the work is coherent), or authorize a staging commit.
+   Until then, `docs/v2-ground-truth.md` exists **uncommitted** (untracked),
+   no phase commits are possible without violating hard rule 1/2.
+2. **Decisions needed (§8):** Q1 artifact model, Q2 manifest, Q3 lock-probe
+   downgrade, Q4 committed-accent source, Q5 check-runner home, Q6 sandbox-only
+   drills, Q7 motion freeze scope. Q7's reading (a values-frozen, D1 wins
+   over blueprint Phase 1a) is the plan's assumption — flag if wrong.
+3. **No implementation has occurred.** Blueprint fully re-read; all Step 0
+   evidence is in this file. Nothing was staged, committed, deployed,
+   installed, or executed against live state (read-only probes used:
+   `git status/diff/log/ls-tree`, `hyprctl binds/configerrors` reads,
+   file reads/greps, one `ls`/`cat` of live config).
+
+**Requested go-ahead shape:** (i) dispose of the dirty five, (ii) rule on
+Q1–Q7 (or accept the recommendations inline), (iii) confirm Phase 0 may
+also include committing this ground-truth file, after which Phase 0 → 6
+execute one commit per phase with the §5 status format.
+
+---
+
+## 11. Phase 0 update — rulings applied, dirty-worktree disposition, new findings
+
+### 11.1 Human rulings on Q1–Q7 (received before Phase 0 work began)
+
+| Ruling | Decision | Where recorded |
+| --- | --- | --- |
+| Q1 artifact model | Committed artifacts, **no runtime regen**; byte-stable (no timestamps/metadata); regen check in `tests/check.sh` | `docs/v2-contracts.md` C2/C3/C4; ownership O-1 |
+| Q2 deploy manifest | `~/.local/state/kox/manifest`, `key=value`, deploy-time bind derivation, **UNVERIFIED** (`unknown` + SKIP-with-reason) when no session | contracts C9; ownership O-5 |
+| Q3 lock probe | Opt-in only (`--lock-probe`); default presence+executability; `kox doctor` + TTY only; no-grab limitation documented honestly (contract C6 states the dry-run window *does* surface — the D-06 finding stands) | contracts C6 |
+| Q4 bar accent | **theme-border primary → theme-table fallback**; committed-only during preview; explicit contract line | contracts C5 (normative text in `kox-bar` lands Phase 3) |
+| Q5 check runner | `tests/check.sh` created Phase 0 as repo-only skeleton: context enum, per-context policy table shape, regen/grep stubs, taxonomy exits, runnable without root/network/session | `tests/check.sh`; ownership O-6 |
+| Q6 live drills | **All verification sandbox-only.** Blueprint Phase 5's live-drill text and Phase 3's manual-browse verification are superseded (D-12 stands) | `docs/v2-phase-plan.md` Phases 3/5 |
+| Q7 motion freeze | 150 ms micro tier byte-identical to v1 (value **and** `ease` keyword); lockscreen shake, recording pulse, OSD chase remain named exceptions with owners; **no tier remapping** (D-01/D-02 resolved in favor of freeze + registry) | contracts C2/C8 |
+
+All seven rulings are reflected in the phase plan
+(`docs/v2-phase-plan.md`): Q1→Phases 1–2, Q2→Phases 2/6, Q3→Phase 2,
+Q4→Phase 3, Q5→Phases 0–2, Q6→Phases 1–6 verification columns, Q7→Phase 1.
+
+### 11.2 Dirty Worktree Disposition (B-1)
+
+**Ruling:** the dirty worktree stays untouched. The five files below were
+modified before this session, are **unstaged**, and remain so. Phase 0
+work staged *only* its own five explicit deliverable paths, verified
+against this list before committing (pre-commit `git status --porcelain`
+is reproduced in the Phase 0 report).
+
+Protected files (never staged, committed, stashed, reset, or edited by
+any v2 phase until the human disposes of them):
+
+```
+ M .local/bin/kox
+ M .local/bin/kox-pickers/kox-cursor
+ M ARCHITECTURE.md
+ M CHEATSHEET.md
+ M README.md
+```
+
+Integrity evidence (re-derived at Phase 0 start): combined
+`git diff` sha256 of the five files =
+`8f391589f83b379c47572c7dade15efa1f1d7aa65fc886901fc732a6f4ae98f9`
+(identical to the Step 0 value — the work is byte-unchanged).
+Content: a coherent coverflow cursor-picker feature (see §9). Because
+`ARCHITECTURE.md` and `CHEATSHEET.md` are inside the protected set,
+blueprint Phase 0's originally-planned ARCHITECTURE/CHEATSHEET addendum
+was **deferred**, relocated to the new `docs/v2-*.md` files, which are
+additive and touch no protected file. When the human commits the five,
+the docs addendum can be folded into ARCHITECTURE.md by a later,
+separately-approved commit.
+
+### 11.3 New discrepancies / findings during Phase 0
+
+- **P0-1 (DECIDE, Phase 1): token-file format.** Contracts C2 fixes the
+  *schema* (`key=value`, dependency-free, bash-native) but not the
+  filename or extension. Phase 1 must pick and record both in the file
+  header; no repo precedent exists for a `.tokens` file (nearest idioms:
+  `theme-*.css` generated files, `ui-scale` single-value state). Not a
+  Phase 0 blocker — flagged so Phase 1's human review sees the choice.
+- **P0-2 (NOTE): `tests/check.sh` policy table** ships Phase 0 with
+  `doctor/update/rollback = enforce`, `installer/dry-run = report`
+  placeholders for all 18 rows. These are *shape demonstrations*, not
+  decided severities — Phase 2 must fill each cell deliberately. The
+  skeleton exits 0 in all contexts by design (ruling Q5: currently
+  returns 0 with the skeleton message); the taxonomy wiring (exit 2 on
+  bad context) is already live.
+- **P0-3 (NOTE):** no Phase 0 deliverable required touching a protected
+  file, and no contract definition was found to conflict with the
+  blueprint as amended by Q1–Q7. The blueprint's two superseded texts
+  (Phase 1a hover re-curve; Phase 5 live drill) are recorded as
+  superseded in §7 D-01/D-12 and in the phase plan, not silently dropped.

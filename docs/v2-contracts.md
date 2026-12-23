@@ -1,0 +1,255 @@
+# K.OX v2 — Machine-Grepable Contracts
+
+**Status:** Phase 0 contract definitions. These definitions govern Phases 1–6;
+they are not implementations. **Authority:** `docs/v2-blueprint.md` +
+handoff overlay D1–D12, as amended by the human's Phase 0 rulings (Q1–Q7).
+**Repo supremacy:** on matters of fact (actual curve points, formats, paths),
+the repo overrides this document. Every value quoted here was re-derived in
+`docs/v2-ground-truth.md`; nothing was copied from the overlay prompt.
+
+This file is written to be greppable: contract keys use the prefix
+`contract:` so a future grep (`grep -n '^contract:' docs/v2-contracts.md`)
+enumerates the contract surface mechanically.
+
+---
+
+## C1. Exit code taxonomy (D7)
+
+contract:exit-codes — `0` ok (incl. WARN); `1` operational error;
+`2` refused-unsafe / precondition; `3` health FAIL.
+
+| Code | Meaning | Consumers |
+| --- | --- | --- |
+| 0 | Success, or success with WARN rows | All check-runner contexts |
+| 1 | Operational error (tool missing, IO failure, parse failure) | `kox`, `install.sh`, `tests/check.sh` |
+| 2 | Refused: precondition violated or target unsafe (dirty tree, unsafe rollback target, active preview, root guard) | `kox update`/`rollback`, `install.sh --dry-run` (mirrors real refusals, D11) |
+| 3 | Health FAIL: deployed/running state contradicts contracts | `kox doctor`, post-update health, rollback post-check, dry-run report (report-only) |
+
+Rules:
+
+- `tests/check.sh` exits per this taxonomy for every context (Q5).
+- `kox update` exit status follows health: FAIL → 3 (D7). **Never
+  auto-rollback** on FAIL; the code informs, the human decides.
+- WARN never changes an exit code from 0.
+- SKIP-with-reason never counts as FAIL and never as PASS.
+
+## C2. Motion token file schema (Phase 1 creates the file; schema fixed here)
+
+contract:motion-tokens — one human-editable, dependency-free token file;
+generator is `kox-scale` (owner, see `docs/v2-ownership.md`); artifacts are
+**committed, no runtime regen** (Q1); generation is deterministic and
+idempotent; unit conversion happens **only inside the generator**.
+
+Schema (format decision recorded here so Phase 1 does not re-litigate;
+bash-native, no new dependency — same idiom as `kox-scale`'s own
+reference tables):
+
+```
+# <path>.tokens — example shape, NOT the Phase 1 file itself
+# one assignment per line: key=value ; '#' comments ; no quoting needed
+duration.micro.ms=150
+duration.fast.ms=200
+duration.base.ms=250
+curve.outCubic.bezier=0.05,0.9,0.1,1.0
+curve.outExpo.bezier=0.16,1.0,0.3,1.0
+exception.osd.chase.tau_frac_ms=50.0
+exception.osd.chase.tau_op_ms=70.0
+exception.osd.hide.ms=1600
+exception.recording-pulse.duration=1s
+exception.recording-pulse.curve=ease-in-out
+exception.lock-shake.step.ms=45
+exception.lock-shake.curve=OutQuad
+exception.lock-flash.up.ms=60
+exception.lock-flash.down.ms=460
+```
+
+Rules:
+
+- Duration tiers are exactly three (D1): `micro=150`, `fast=200`,
+  `base=250`. **Motion freeze (Q7):** the 150 ms micro tier is
+  byte-identical to v1 — value *and* CSS `ease` keyword. No tier remapping
+  of any existing literal in v2.
+- Two curve families only, using **v1's actual control points** (§1.1 of
+  ground truth): OutCubic `0.05,0.9,0.1,1.0`; OutExpo `0.16,1.0,0.3,1.0`.
+  Never substitute canonical easing values.
+- Unit conversion (ms → Hyprland deciseconds, ms → CSS `s`/`ms`, QML ms)
+  happens **only inside the generator** (D2). Consumers never convert.
+- Lockscreen choreography literals (90–460 ms, §1.3 of ground truth) are
+  preserved as named tokens or registered exceptions (Q7 ruling:
+  preserved values; shake/flash are named exceptions). Which literals become
+  named tokens vs registry entries is a Phase 1 detail **recorded in the
+  token file itself** — it must not silently change any value.
+- Mako and Fuzzel get **no motion artifacts** (D2). They inherit the
+  compositor `layers` animation. The token file must say so in a comment.
+- Sanctioned exceptions live in a registry inside the token file (X3):
+  each entry = name, owner, reason, values (see C8).
+
+## C3. Generated artifact header
+
+contract:generated-header — every generated artifact's first line is
+exactly:
+
+```
+GENERATED — DO NOT EDIT — source: <token-file-path>
+```
+
+(with the em-dash, per D2's literal wording; `<path>` is the token file
+path as committed in the repo). Artifacts contain **no timestamps, no
+build metadata, no hostnames** — byte-stable across runs (Q1). Comments
+in CSS/Lua artifacts use the host format's comment syntax
+(`/* … */`, `-- …`) with the header text inside.
+
+## C4. Regen check
+
+contract:regen-check — regenerate all artifacts from the token file into a
+sandbox; `git diff --exit-code` on the committed artifacts must be clean.
+Hosted in `tests/check.sh` (repo-only runner, Q5), implemented in Phase 1,
+stubbed in Phase 0. Failure mode: drift between committed artifacts and
+token file → check-runner exit 3 in contexts `doctor|update|installer|
+rollback` when run repo-side; in `dry-run` context it is report-only WARN
+(see C1). The sandbox protocol (temp HOME, token copy) is defined in
+Phase 1; Phase 0 fixes only the contract: deterministic, no live paths.
+
+## C5. Bar accent derivation contract (D12, Q4)
+
+contract:bar-accent — `kox-bar`'s `__ACCENT__` token derives from
+**committed** accent only:
+
+1. **Primary:** `~/.config/kox/pickers/theme-border` — first 6 hex digits
+   of the `rrggbbaa` value, `#`-prefixed → `#rrggbb`.
+2. **Fallback:** resolve `~/.config/kox/pickers/theme` through the
+   `kox-theme` `THEMES` table (accent field). If both `theme-border` and
+   `theme` are absent/unresolvable, `kox-bar` keeps v1 behavior's shipped
+   default (`#2ec4b6`, `kox-bar:100`) and says so — never reads a preview
+   candidate.
+
+Rules:
+
+- During an active preview (C7 marker present), render reads committed
+  state only — the candidate accent in `theme-accent.css` is invisible to
+  `kox-bar`. This is the explicit contract line D12 requires.
+- A malformed `theme-border` (not `^[0-9a-fA-F]{8}$`) falls through to the
+  fallback, never to the default directly.
+- `read_accent()`'s current behavior (parse `theme-accent.css`) is the v1
+  behavior being amended in Phase 3; until then this contract is
+  documented-ahead, not implemented. (Phase 0 implements nothing.)
+
+## C6. Lock probe contract (D6, Q3)
+
+contract:lock-probe — default row in **all** contexts is
+file-presence + executability only:
+
+- `~/.config/quickshell/lock.qml` readable + `pam/lock.conf` readable +
+  `quickshell` on PATH → PASS row; otherwise FAIL naming the missing item.
+
+The `KOX_LOCK_DRY` config-load probe:
+
+- Runs **only** in `kox doctor`, only when stdout is a TTY, only when
+  explicitly requested (`--lock-probe`; `--no-lock-probe` forces the
+  presence-only row). Never in update/installer/rollback contexts.
+- **No-grab limitation (documented honestly, per D6):** `lock.qml`'s dry
+  mode maps a real `Window` (`WindowStaysOnTopHint`, `FramelessWindowHint`,
+  lines 480–486) and runs entrance/focus timers. There is **no
+  headless/offscreen validation mode in the file today**; a probe
+  therefore *does* momentarily surface a window. It is config-load
+  validation, not a no-surface guarantee. Timeout-bounded (Phase 2 picks
+  the bound; the probe process is killed on expiry and the row reports
+  `probe: surfaced-window (timeout-killed)` or `probe: clean-exit`,
+  never a silent PASS).
+- The probe must never engage `WlSessionLock` (`locked` stays false in
+  dry mode — `lock.qml:167`). If Phase 2 cannot guarantee that, the probe
+  stays opt-in-only (Q3 ruling already lands here) and the limitation
+  above remains the contract text.
+
+## C7. Preview write-ahead ordering + picker flock (D4, D12)
+
+contract:preview-order — write-ahead, strictly ordered:
+
+1. **marker** → `~/.local/state/kox/preview.json` written first
+   (committed-theme id, candidate hash, touched paths).
+2. **snapshot** → `$XDG_RUNTIME_DIR/kox/preview/` captured second.
+3. **mutate** → preview legs applied third (accent/border tier only, D3:
+   no gsettings, no wallpaper swap, no committed-state mutation).
+
+Restore/revert clears the **marker last**, after snapshot bytes (or
+re-render from committed state, when the runtime snapshot is gone after
+reboot) are restored and signals re-fired.
+
+contract:picker-lock — `flock -n` on
+`$XDG_RUNTIME_DIR/kox/picker.lock`, held for the whole preview window;
+kernel-released on holder death (no stale-lock path). Contention =
+preview refuses (exit 2 per C1) and the existing picker proceeds
+unpreviewed. Same idiom as `kox-lock`'s `flock -n` guard (fd-held).
+
+Orphan recovery (D4): a marker whose snapshot dir is absent (post-reboot)
+is recovered by **re-render from committed state**, never byte-restore.
+`kox theme` / `kox doctor` detect orphan markers and offer recovery;
+`kox rollback` **refuses** (exit 2) while a preview marker is active (D8).
+
+## C8. Sanctioned exceptions registry format (X3)
+
+contract:exceptions — inside the token file (C2), each exception is a
+block with exactly these fields:
+
+```
+exception.<name>.owner=<component>
+exception.<name>.reason=<one-line reason>
+exception.<name>.values=<literal values, comma-joined>
+```
+
+Registered at Phase 0 (values re-derived, ground truth §1.3):
+
+| Name | Owner | Reason | Values |
+| --- | --- | --- | --- |
+| `osd-chase` | `kox-osd` | Key-repeat bursts must chase the latest level per frame; a timed transition would restart on every event | tau_frac 50.0 ms, tau_op 70.0 ms, hide 1600 ms, exponential `1-exp(-dt/tau)` |
+| `lock-shake` | Quickshell lockscreen | Communicative failure feedback; decaying horizontal shake | 5 steps × 45 ms, `OutQuad`, amplitudes −8/+7/−5/+3/0 |
+| `lock-flash` | Quickshell lockscreen | Communicative failure feedback; fast rise, calm fade | 60 ms up (linear), 460 ms down `OutCubic` |
+| `recording-pulse` | Waybar (`custom/recording`) | Infinite status indication, not a state transition | 1 s `ease-in-out` infinite alternate, opacity 1→0.35 |
+
+Contract greps (Phase 1) whitelist these **structurally** via this registry
+— no scattered grep exemptions (X3). Adding an exception later is a token-
+file edit + registry row, never a grep carve-out.
+
+## C9. Deploy manifest schema (D5, Q2)
+
+contract:manifest — path `~/.local/state/kox/manifest`, plain `key=value`
+lines (one per line, no quoting), **written by deploy (`install.sh`), never
+by doctor** (D5). Minimum keys:
+
+```
+binds=<non-negative integer>|unknown
+deployed_head=<full git sha>
+branch=<main|arch-port>
+deployed_at=<epoch seconds>
+```
+
+Derivation: `binds` = `hyprctl binds -j | jq length` **at deploy time when
+a session is present**; `unknown` when no session runs (fresh install —
+the `reload_hyprland_if_running` case). The checker (Phase 2):
+
+- `binds=0` (or a live count of 0) → **FAIL** (exit 3). The `> 0` floor is
+  the rescue-bind contract (ground truth §3).
+- Live count ≠ manifest count (both integers) → **WARN** (exit stays 0).
+- `binds=unknown` → count check **SKIP-with-reason**, never WARN, never
+  PASS-by-default.
+- Missing manifest file entirely → SKIP-with-reason `no manifest (pre-v2
+  deploy)`; v2 deploys always write one. **Never hardcode a baseline
+  count** anywhere (D5); the historical 118 appears in docs only as a
+  dated observation (ground truth §3), never in checker code.
+- `deployed_head`/`branch` mismatch vs `git rev-parse HEAD` in the repo →
+  WARN naming both values (stale-manifest detector; feeds rollback §4.3
+  territory in Phase 5).
+
+Manifest writing is Phase 2/6 work (health runner + installer); Phase 0
+fixes only the schema and ownership (see `docs/v2-ownership.md`).
+
+## C10. What Phase 0 does not define
+
+Deliberately deferred (not omissions): token-file filename (Phase 1 picks,
+records in the file header); check-runner policy-table cell values beyond
+severity/depth shape (Phase 2); preview debounce duration (Phase 3,
+ground truth §3.3 budget 120–200 ms proposal stands); journal field list
+beyond D8's (Phase 5); dry-run walker output format beyond blueprint §5.1's
+table (Phase 6). Deferred items are decided in their owning phase and
+recorded there; this file is amended by later-phase commits only where a
+contract genuinely changes.
