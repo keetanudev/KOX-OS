@@ -566,3 +566,91 @@ dropped):**
   Row 02 (animation runtime) is stubbed accordingly — when
   implemented it must not reload-or-fix beyond the one sanctioned
   v1 reload decision, which needs its own ruling.
+
+## 14. Phase 3 Decisions
+
+Phase 3 implemented (single commit): live theme preview in
+`kox-theme` (tier split, write-ahead marker → snapshot → mutate,
+picker flock, orphan recovery), the coverflow selection-change
+debounce hook, and `kox-bar`'s committed-only accent derivation
+(C5). Files: `kox-theme`, `kox-bar`, `kox-coverflow` wrapper,
+`kox-coverflow.qml`, this file. Motion artifacts/tokens untouched
+(read-only); P1-3 consumer wiring remains deferred.
+
+**Tier split without refactoring `apply_spec`:** the v1 commit
+cascade is byte-identical by construction — `apply_spec` was not
+modified at all; `apply_preview_spec` mirrors its legs 1/2/3/6
+command-for-command plus leg 4-live-only (no managed block) and the
+new panel-daemon SIGHUP leg, skipping wallpaper (5) and GTK (7).
+Duplication was chosen over extracting shared leg functions because
+the Phase 3 gate is "commit path proven unchanged": a sandbox drill
+compares new-code commit output file-for-file against the pre-Phase-3
+script's output (equal). Preview writes no picker state
+(`theme`/`accent` untouched) and sends no notification.
+
+**Session machinery (C7/O-2/O-3/O-7):** marker
+`~/.local/state/kox/preview.json` (committed theme, candidate
+name/hash, picker pid, start epoch, touched paths) is written
+first, snapshot second (`$XDG_RUNTIME_DIR/kox/preview/`, whole-file
+copies of the 7 touched files + `.present` existence list), mutate
+third; revert/commit clears the snapshot and the marker **last**.
+Corrupt snapshot (missing `.present`) never deletes on guesswork —
+it falls back to committed re-render. Picker flock: `flock -n` on
+`$XDG_RUNTIME_DIR/kox/picker.lock` held on fd 9 by the picker
+process for the whole window; contention exits 2 before any card
+work. `--preview` sub-invocations never flock (host owns it).
+Orphan recovery (dead marker pid) runs at the next main invocation
+(picker/named/`--restore`): snapshot revert when present, committed
+re-render (restore semantics, no wallpaper) when the snapshot is
+gone (reboot). `--preview-begin`/`--revert-preview` are internal
+session plumbing modes (picker lifecycle + sandbox drills).
+
+**QML hook:** `KOX_CF_PREVIEW_CMD` (set only by `kox-theme`, passed
+through the wrapper; empty disables preview for wallpaper/cursor
+pickers). Selection changes via `onSelChanged` (keys, clicks,
+slideshow, Home/End) plus `applyFilter()` restart a 150 ms debounce
+Timer (micro tier value; inside the blueprint 120–200 ms budget,
+C10's deferred pick) that execs `<cmd> --preview <label>`. Enter =
+existing select/commit; Esc = cancel → host revert. Fuzzel fallback
+gets no preview (v1 behavior preserved), and a QML failure (exit 1)
+reverts *before* the fuzzel fallback so it offers the original theme.
+
+**Bar accent (C5/Q4/D12):** `kox-bar read_accent()` no longer parses
+`theme-accent.css`. Primary: `pickers/theme-border` first 6 hex.
+During an active preview the snapshot copy of theme-border is
+authoritative (the live file then holds the candidate); marker
+without usable snapshot skips the primary entirely. Fallback:
+committed `pickers/theme` resolved through `kox-theme`'s THEMES
+table by read-only parse (kox-theme remains sole table owner).
+Final fallback: shipped `#2ec4b6`, announced on stderr. Sandbox
+drills cover all six cases (primary-over-candidate-CSS, malformed →
+table, absent → announced default, preview/no-snapshot → table,
+preview/snapshot → snapshot wins over a different table theme).
+
+**Discrepancies / deferrals:**
+
+- **P3-1 (NOTE):** accent-only selections (`kox theme blue|pink`)
+  persist only `pickers/accent`, never `theme-border`/theme-table —
+  under C5 their bar accent now derives from any stale
+  theme-border/theme entry or the `#2ec4b6` default, not the palette.
+  This is the C5 contract as ruled (Q4); flagged because it differs
+  from v1's theme-accent.css read for that path. Ruling needed
+  before live use if blue/pink bar accent must stay exact.
+- **P3-2 (NOTE):** blueprint §3.4's `kox doctor` orphan hook lives
+  in `.local/bin/kox` — a sacred dirty-worktree file this phase may
+  not touch. Orphan recovery is therefore implemented at every
+  `kox-theme` invocation only; doctor (row 10 in `tests/check.sh`)
+  remains a stub. Hook the doctor side when the dirty five are
+  disposed of.
+- **P3-3 (NOTE):** drill limitation — the sandbox commit drill's
+  `--preview-begin` process exits immediately, so its marker pid is
+  dead when the named-commit drill runs (orphan-revert, then commit).
+  Final files still equal v1 `apply_spec` output byte-for-byte, but
+  the live-holder path (apply_spec then `preview_clear_commit` in
+  the picker process) is verified by code inspection + the Esc/
+  revert drills, not by a live picker run. QML syntax is likewise
+  UNVERIFIED by linter (none installed; no live picker run — changes
+  are additive Timer/property code only).
+- **P1-3 remains deferred (re-confirmed):** no motion artifact was
+  imported into any live config; `tests/check.sh` Phase 1/2 greps
+  and regen still pass unchanged.
