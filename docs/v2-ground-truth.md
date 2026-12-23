@@ -372,3 +372,109 @@ separately-approved commit.
   blueprint as amended by Q1–Q7. The blueprint's two superseded texts
   (Phase 1a hover re-curve; Phase 5 live drill) are recorded as
   superseded in §7 D-01/D-12 and in the phase plan, not silently dropped.
+
+## 12. Phase 1 Decisions
+
+Phase 1 implemented (single commit): motion tokens, the `kox-scale`
+generator, committed generated artifacts, contract greps + regen check
+in `tests/check.sh`, and this section. No consumer file was wired to
+the artifacts in Phase 1 (see discrepancy P1-3).
+
+**P0-1 resolution — token filename/extension:** `motion.tokens` at the
+repo root. Rationale: contract C2 fixes a bash-native, dependency-free
+`key=value` schema (one assignment per line, `#` comments) in the same
+idiom as `kox-scale`'s own reference tables; no repo precedent for a
+`.tokens` file exists (§11.3). Repo-root placement makes the single
+source visible and lets the generator resolve it via `KOX_REPO`,
+script-relative path, or `$HOME/KOX-OS` (in that order, after the
+`KOX_MOTION_TOKENS` override). The token file itself is never deployed
+(Q1: no runtime regeneration); only its artifacts deploy.
+
+**Generator host:** a `motion` subcommand inside the existing
+`.local/bin/kox-scale` binary (owner `kox-scale` per C2 / ownership
+O-1), **not** a new script — so no new deployed binary or autostart
+line appears. `kox-scale motion [outdir]` is one-shot and repo-side
+only; it never runs from `apply`/boot and touches no live state. It is
+the only place unit conversion happens (ms → Hyprland deciseconds,
+ms → CSS `s`/`ms`). Emission order is fixed in code; output contains
+no timestamps/hostnames/build metadata (byte-stable, verified).
+
+**Repo-format discoveries (consumer truth, §2 extended):**
+
+- GTK3 CSS (Waybar, `kox-panel`) has no custom properties — `var()` is
+  unsupported — so motion artifacts emit literal declarations in the
+  consumer's own format (Waybar `theme-motion.css` selector rules,
+  panel `motion.css` `.panel` rule), exactly like the existing
+  `theme-scale.css`/`scale.css` generated files. Artifact value
+  formatting matches v1 byte-for-byte where v1 has a spelling
+  (`0.15s`, `0.2s`, `0.25s`, `200ms`, `cubic-bezier(0.05, 0.9, 0.1, 1.0)`).
+- Hyprland has no token/import mechanism; the generated artifact is a
+  Lua return table mirroring `looknfeel.lua`'s curve/speed values
+  (`.config/hypr/motion.lua`), ready for a future `require` wiring.
+- Mako (INI, no duration keys) and Fuzzel (INI, no animation keys)
+  get **no artifact**; both inherit the compositor `layers` animation.
+  QML surfaces (coverflow, lockscreen) get no artifact either
+  (ownership O-1): their literals are locked to token values by the
+  contract greps instead.
+
+**Motion extraction (freeze check — every value re-derived from source
+before tokenizing; all matched byte-for-byte):**
+
+| Source (file:line) | Actual v1 value | Token mapping |
+| --- | --- | --- |
+| `.config/hypr/looknfeel.lua:53-56` | `koxOutExpo` points `{ {0.16, 1.0}, {0.3, 1.0} }` | `curve.outExpo.bezier=0.16,1.0,0.3,1.0` |
+| `.config/hypr/looknfeel.lua:57-60` | `koxOutCubic` points `{ {0.05, 0.9}, {0.1, 1.0} }` | `curve.outCubic.bezier=0.05,0.9,0.1,1.0` |
+| `.config/hypr/looknfeel.lua:62-70` | windows/windowsIn/windowsOut/workspaces `speed = 2.5` | `duration.base.ms=250` → deciseconds 2.5 (generator only) |
+| `.config/hypr/looknfeel.lua:76-82` | layers `speed = 2`, `koxOutExpo` | `duration.fast.ms=200` → deciseconds 2 |
+| `.local/bin/kox:481-482` (grep-read only; protected file) | `KOX_ANIM_SPEED="2.5"`, `KOX_LAYER_SPEED="2"` | must equal generator deciseconds of base/fast (grep G5) |
+| `.config/waybar/style.css:62-63` + all 5 `bar-styles/*/style.template.css` workspace rules | `transition: all 0.2s, background-color 0.25s cubic-bezier(0.05, 0.9, 0.1, 1.0)` | fast (200, default ease leg) + base (250, `curve.outCubic`) |
+| `.config/waybar/style.css:137,182` + templates ×5 (e.g. minimal:138,183; full:145,191) | `transition: background-color 0.15s ease` | `duration.micro.ms=150` + `curve.micro=ease` (Q7 sanctioned keyword, byte-identical) |
+| `.config/waybar/style.css:244` + templates ×5 (minimal:246; full:250) | `animation: kox-recording-pulse 1s ease-in-out infinite alternate`, opacity 1→0.35 | exception `recording-pulse` (registry, not a tier) |
+| `.local/bin/kox-panel:165` | `PANEL_TRANSITION_MS = 200` | `duration.fast.ms` (grep G4) |
+| `.local/bin/kox-panel:825-827` | `.panel` transition `200ms cubic-bezier(0.16, 1.0, 0.3, 1.0)` ×2 legs | fast + `curve.outExpo` → `.config/kox-panel/motion.css` |
+| `.config/kox-pickers/kox-coverflow.qml:31-32` | `animDur: 200`, `animEase: Easing.OutCubic` | fast tier duration; Qt named easing as-is (grep-locked, no artifact) |
+| `.config/kox-pickers/kox-coverflow.qml:186,192,214` | timers 150 (quit grace) / 1600 (slideshow) / 700 (tour step) | interaction timing, **not** motion tiers — documented, excluded from greps |
+| `.config/quickshell/lock.qml:149-150` | veil `duration: 200`, `Easing.OutCubic` | `lock.veil.ms=200` (value equals fast tier; site literal preserved) |
+| `.config/quickshell/lock.qml:163` | engage timer `interval: 220` | `lock.engage.ms=220` |
+| `.config/quickshell/lock.qml:183-184` | entrance clock 260 / settle-scale 320 (from 0.97), `OutCubic` | `lock.entrance-clock/settle-scale.ms` |
+| `.config/quickshell/lock.qml:186-191` | pauses 90 / 170; date 220; pill 220, `OutCubic` | `lock.entrance-*.ms` named literals |
+| `.config/quickshell/lock.qml:201-204` | exit pill 90 / date 110 / clock 150 / settle 150, `OutCubic` | `lock.exit-*.ms` (150 = micro *value* but OutCubic curve — named literal, not tier-remapped) |
+| `.config/quickshell/lock.qml:219-220` | fail flash 60 up (linear) / 460 down `OutCubic` | exception `lock-flash` |
+| `.config/quickshell/lock.qml:224-228` | shake 5 × 45 ms `OutQuad`, amplitudes −8/+7/−5/+3/0 | exception `lock-shake` |
+| `.config/quickshell/lock.qml:279,285-286,324` | veil-close 90; focus retries 120/420; clock tick 1000 (timers) | `lock.veil-close/focus-retry-*/clock-tick.ms` |
+| `.config/quickshell/lock.qml:381-382,393,454` | pill ColorAnimation 160 ×2; focus ring 180; status 140 | `lock.pill-color/focus-ring/status.ms` |
+| `.local/bin/kox-osd:43-45,278-279` | `HIDE_MS=1600`, `FRAC_TAU_MS=50.0`, `OP_TAU_MS=70.0`, chase `1-exp(-dt/tau)` | exception `osd-chase` (registry values; grep G8) |
+
+Lockscreen wording resolved: the Phase 1 prompt's "literal mappings
+to existing tiers" is recorded in `motion.tokens` as a per-literal
+classification only — veil (200) and exit clock/settle (150) are
+annotated as tier-valued, everything else is a named `lock.*` literal.
+No site changes value or curve (Q7's no-remapping ruling governs;
+contract C2).
+
+**P1 discrepancies / deferrals found:**
+
+- **P1-1 (NOTE):** `looknfeel.lua` speeds are deciseconds by the
+  file's own comment ("Speeds are in 100 ms units", line 52), not ms.
+  The generator is therefore the only ms→decisecond converter, and
+  the artifact emits `2.5` / `2` exactly as v1 spells them.
+- **P1-2 (NOTE):** the micro tier has no bezier family — its sanctioned
+  form is the CSS `ease` keyword (`curve.micro=ease` token), so the
+  contract surface is two bezier families + one registered keyword.
+- **P1-3 (DECIDE, later phase):** the Phase 1 prompt's exact-file list
+  (token file, generator, artifacts, `tests/check.sh`, this file)
+  excludes consumer wiring. The three artifacts are therefore
+  committed but not yet imported/required by `looknfeel.lua`, the bar
+  styles, or `kox-panel`'s `load_css()`; the blueprint §2.5 wiring
+  rows remain future work requiring human approval of those consumer
+  files. Phase 1 instead locks every existing consumer literal to the
+  tokens with contract greps (G1–G12) + the regen check, so drift is
+  caught before wiring lands.
+- **P1-4 (NOTE):** regen check semantics in `tests/check.sh` follow
+  contract C4's sandbox protocol: regenerate into a temp sandbox and
+  byte-compare against the committed artifacts, plus
+  `git diff --exit-code` on the generated paths. Failure exits 3 in
+  doctor/update/installer/rollback contexts and is WARN-only
+  (exit 0) in dry-run. Negative-tested in a sandbox copy: a tampered
+  `0.3s` bar duration and a tampered artifact each FAIL (exit 3),
+  dry-run stays exit 0.

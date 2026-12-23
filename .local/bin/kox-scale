@@ -41,9 +41,11 @@
 #   Generic GTK gsettings text-scaling-factor, quantized from the default
 #              font's pt size, read-first skip-if-equal.
 #
-# Usage: kox-scale <9-20|current|reset|apply>
+# Usage: kox-scale <9-20|current|reset|apply|motion [outdir]>
 #   apply — re-apply the stored scale (session-start hook; a byte-level
 #           no-op when every consumer already matches)
+#   motion — generate the committed v2 motion artifacts from
+#           motion.tokens (one-shot, repo-side; never at boot/apply)
 set -u
 
 STATE_DIR="$HOME/.config/kox"
@@ -475,7 +477,195 @@ apply() {
     fi
 }
 
+# --- motion tokens (v2 Phase 1; contracts C2/C3/C8, ownership O-1) -------
+# kox-scale is the sole generator host. `kox-scale motion [outdir]` reads
+# motion.tokens (repo root; KOX_MOTION_TOKENS / KOX_REPO override, then
+# script-relative, then ~/KOX-OS) and emits the committed artifacts in
+# each consumer's actual format:
+#   .config/hypr/motion.lua          Lua table (curves + animation speeds)
+#   .config/waybar/theme-motion.css  GTK CSS (transitions + pulse keyframes)
+#   .config/kox-panel/motion.css     GTK CSS (.panel transition)
+# Deterministic and byte-stable: no timestamps, no build metadata, fixed
+# emission order (Q1/C3). Artifacts are committed; there is NO runtime
+# regeneration path — this subcommand is run by hand / tests/check.sh
+# only, never from apply/boot, and it touches no live state. Unit
+# conversion (ms -> Hyprland deciseconds, ms -> CSS s/ms) happens ONLY
+# here. Mako/Fuzzel get no artifact (they inherit the compositor layers
+# animation); QML surfaces keep literals locked by contract greps.
+
+motion_token_file() {
+    if [[ -n "${KOX_MOTION_TOKENS:-}" ]]; then
+        printf '%s\n' "$KOX_MOTION_TOKENS"
+        return 0
+    fi
+    local script_dir
+    script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+    if [[ -n "${KOX_REPO:-}" && -r "$KOX_REPO/motion.tokens" ]]; then
+        printf '%s\n' "$KOX_REPO/motion.tokens"
+    elif [[ -r "$script_dir/../../motion.tokens" ]]; then
+        printf '%s\n' "$script_dir/../../motion.tokens"
+    elif [[ -r "$HOME/KOX-OS/motion.tokens" ]]; then
+        printf '%s\n' "$HOME/KOX-OS/motion.tokens"
+    fi
+}
+
+ms_to_deci() { # ms -> Hyprland deciseconds (100 ms units), v1 formatting
+    local ms=$1
+    local whole=$((ms / 100))
+    local rem=$((ms % 100))
+    if (( rem == 0 )); then
+        printf '%s' "$whole"
+    elif (( rem % 10 == 0 )); then
+        printf '%s.%s' "$whole" "$((rem / 10))"
+    else
+        printf '%s.%02d' "$whole" "$rem"
+    fi
+}
+
+ms_to_css_s() { # ms -> CSS seconds, v1 formatting (0.15s / 0.2s / 0.25s)
+    local ms=$1
+    local whole=$((ms / 1000))
+    local rem=$((ms % 1000))
+    local frac
+    if (( rem == 0 )); then
+        printf '%ss' "$whole"
+        return 0
+    fi
+    frac="$(printf '%03d' "$rem")"
+    frac="${frac%0}"
+    frac="${frac%0}"
+    printf '%s.%ss' "$whole" "$frac"
+}
+
+motion_generate() { # motion_generate [outdir]
+    local outdir="${1:-}" token_file
+    token_file="$(motion_token_file)"
+    if [[ -z "$token_file" || ! -r "$token_file" ]]; then
+        printf 'kox-scale motion: motion.tokens not found (set KOX_MOTION_TOKENS or KOX_REPO)\n' >&2
+        return 1
+    fi
+    [[ -n "$outdir" ]] || outdir="$(dirname -- "$token_file")"
+
+    local -A T=()
+    local line key value
+    while IFS= read -r line || [[ -n "$line" ]]; do
+        [[ "$line" =~ ^[[:space:]]*(#|$) ]] && continue
+        key="${line%%=*}"
+        value="${line#*=}"
+        key="$(printf '%s' "$key" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+        T["$key"]="$value"
+    done < "$token_file"
+
+    local required=(
+        duration.micro.ms duration.fast.ms duration.base.ms
+        curve.outCubic.bezier curve.outExpo.bezier curve.micro
+        exception.recording-pulse.values
+    )
+    local k
+    for k in "${required[@]}"; do
+        if [[ -z "${T[$k]:-}" ]]; then
+            printf 'kox-scale motion: missing token %s in %s\n' "$k" "$token_file" >&2
+            return 1
+        fi
+    done
+
+    local micro="${T[duration.micro.ms]}" fast="${T[duration.fast.ms]}" base="${T[duration.base.ms]}"
+    for k in "$micro" "$fast" "$base"; do
+        if [[ ! "$k" =~ ^[0-9]+$ ]]; then
+            printf 'kox-scale motion: duration tiers must be integer ms\n' >&2
+            return 1
+        fi
+    done
+
+    local -A RP=()
+    local -a rp_parts=() oc=() oe=()
+    local pair
+    IFS=',' read -ra rp_parts <<< "${T[exception.recording-pulse.values]}"
+    for pair in "${rp_parts[@]}"; do
+        RP["${pair%%=*}"]="${pair#*=}"
+    done
+    for k in duration curve opacity_from opacity_to; do
+        if [[ -z "${RP[$k]:-}" ]]; then
+            printf 'kox-scale motion: recording-pulse exception missing %s\n' "$k" >&2
+            return 1
+        fi
+    done
+    IFS=',' read -ra oc <<< "${T[curve.outCubic.bezier]}"
+    IFS=',' read -ra oe <<< "${T[curve.outExpo.bezier]}"
+    if (( ${#oc[@]} != 4 || ${#oe[@]} != 4 )); then
+        printf 'kox-scale motion: curve tokens must have 4 bezier points\n' >&2
+        return 1
+    fi
+
+    local oc_css="cubic-bezier(${oc[0]}, ${oc[1]}, ${oc[2]}, ${oc[3]})"
+    local oe_css="cubic-bezier(${oe[0]}, ${oe[1]}, ${oe[2]}, ${oe[3]})"
+    local oc_lua="{ { ${oc[0]}, ${oc[1]} }, { ${oc[2]}, ${oc[3]} } }"
+    local oe_lua="{ { ${oe[0]}, ${oe[1]} }, { ${oe[2]}, ${oe[3]} } }"
+
+    mkdir -p "$outdir/.config/hypr" "$outdir/.config/waybar" "$outdir/.config/kox-panel" || return 1
+
+    write_if_changed "$outdir/.config/hypr/motion.lua" <<EOF
+-- GENERATED — DO NOT EDIT — source: motion.tokens
+-- K.OX motion tokens (contract C2/C3). Hyprland speeds are deciseconds
+-- (100 ms units): looknfeel.lua convention, converted from the
+-- millisecond tiers by the kox-scale motion generator only.
+return {
+    curves = {
+        koxOutCubic = { type = "bezier", points = $oc_lua },
+        koxOutExpo = { type = "bezier", points = $oe_lua },
+    },
+    animations = {
+        windows = { speed = $(ms_to_deci "$base"), bezier = "koxOutCubic" },
+        windowsIn = { speed = $(ms_to_deci "$base"), bezier = "koxOutCubic" },
+        windowsOut = { speed = $(ms_to_deci "$base"), bezier = "koxOutCubic" },
+        workspaces = { speed = $(ms_to_deci "$base"), bezier = "koxOutCubic" },
+        layers = { speed = $(ms_to_deci "$fast"), bezier = "koxOutExpo" },
+    },
+}
+EOF
+
+    write_if_changed "$outdir/.config/waybar/theme-motion.css" <<EOF
+/* GENERATED — DO NOT EDIT — source: motion.tokens */
+#workspaces button {
+    transition: all $(ms_to_css_s "$fast"), background-color $(ms_to_css_s "$base") $oc_css;
+}
+
+#custom-wifi, #custom-bluetooth, #pulseaudio, #custom-battery, #custom-power {
+    transition: background-color $(ms_to_css_s "$micro") ${T[curve.micro]};
+}
+
+#custom-recording.recording {
+    animation: kox-recording-pulse ${RP[duration]} ${RP[curve]} infinite alternate;
+}
+
+@keyframes kox-recording-pulse {
+    from {
+        opacity: ${RP[opacity_from]};
+    }
+    to {
+        opacity: ${RP[opacity_to]};
+    }
+}
+EOF
+
+    write_if_changed "$outdir/.config/kox-panel/motion.css" <<EOF
+/* GENERATED — DO NOT EDIT — source: motion.tokens */
+.panel {
+    transition: margin-top ${fast}ms $oe_css, opacity ${fast}ms $oe_css;
+}
+EOF
+
+    printf 'motion artifacts generated in %s\n' "$outdir"
+    printf '  .config/hypr/motion.lua\n'
+    printf '  .config/waybar/theme-motion.css\n'
+    printf '  .config/kox-panel/motion.css\n'
+}
+
 case "${1:-}" in
+    motion)
+        motion_generate "${2:-}"
+        exit $?
+        ;;
     current)
         print_current
         ;;
@@ -489,7 +679,7 @@ case "${1:-}" in
         apply "$(read_scale)"
         ;;
     '')
-        printf 'Usage: kox-scale <%s-%s|current|reset|apply>\n' "$MIN_SCALE" "$MAX_SCALE" >&2
+        printf 'Usage: kox-scale <%s-%s|current|reset|apply|motion [outdir]>\n' "$MIN_SCALE" "$MAX_SCALE" >&2
         exit 2
         ;;
     *)
