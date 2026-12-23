@@ -478,3 +478,91 @@ contract C2).
   (exit 0) in dry-run. Negative-tested in a sandbox copy: a tampered
   `0.3s` bar duration and a tampered artifact each FAIL (exit 3),
   dry-run stays exit 0.
+
+## 13. Phase 2 Decisions
+
+Phase 2 implemented (single commit): the unified 18-row health runner
+in `tests/check.sh` — context enum, per-context severity policy table,
+exit-taxonomy aggregation, the manifest-aware binds row, and the lock
+row (presence default + gated probe) — plus this section. The Phase 1
+motion greps/regen check are preserved untouched and still run after
+the rows. The other 16 rows are structurally complete stubs
+(`[SKIP] <row>: not implemented in Phase 2`, shell success) so later
+phases fill them without restructuring.
+
+**Policy table design:** `policy_for <row>` prints one severity cell
+(`FAIL | WARN | INFO | SKIP`) for `$CONTEXT` (columns: doctor, update,
+installer, rollback, dry-run; doctor cells enumerated per row, other
+contexts by documented wildcard defaults). Semantics: FAIL = a row
+FAIL prints `[FAIL]`, counts failed, exits 3; WARN = FAIL downgraded
+to `[WARN]`, exit stays 0; INFO = FAIL prints/counts but never sets
+exit 3 (report-only contexts); SKIP = row not run. Assignments:
+doctor/update/rollback = FAIL for all rows (D7: post-update and
+rollback-gate FAILs exit 3; doctor is the on-demand diagnosis);
+installer (blueprint §5.2 report) and dry-run = INFO for all rows.
+No WARN-tier cells are assigned in Phase 2 deliberately — enforce
+contexts must not silently downgrade a health FAIL (D7), report
+contexts must not affect exit; WARN exists as a tier and as a row
+*result* (binds manifest states) for later phases to assign when
+their rows are implemented. Callers pass only the context; there is
+no caller-side row filtering (X2). Aggregation: exit 0 iff no
+FAIL-tier row failed and no Phase 1 gate failed; exit 3 on either;
+exit 1 operational (unknown flag); exit 2 refused (unknown context).
+The runner never fixes/remediates/rolls back (D7).
+
+**Binds row (04, C9/D5/Q2):** expected count is read from
+`${XDG_STATE_HOME:-~/.local/state}/kox/manifest` (override
+`KOX_MANIFEST` for sandbox fixtures; runner writes nothing — manifest
+writing stays Phase 6 per C9). Key spelling discrepancy found and
+resolved compatibly: the Phase 2 prompt specifies `bind_count=`
+(primary here), contract C9 specifies `binds=` (accepted fallback);
+values `UNVERIFIED` (prompt) and `unknown` (C9) both mean unverified.
+Outcomes: manifest missing → WARN (pre-v2 deploy); unverified →
+WARN; malformed → WARN treated-as-unverified; manifest 0 or live 0 →
+FAIL (rescue-bind floor, C9); live unavailable → SKIP-with-reason;
+equal → PASS; positive mismatch → WARN (drift, C9). No count is
+hardcoded anywhere; live count is `hyprctl binds -j | jq length`
+when a session + jq are present. Verified with fixtures: absent,
+UNVERIFIED, `unknown`, match, mismatch, 0 (FAIL/exit 3 in doctor),
+bogus-signature session (SKIP).
+
+**Lock row (17, C6/D6/Q3):** default is presence-only (repo
+`lock.qml` + `pam/lock.conf` readable, `quickshell` on PATH) → PASS,
+or FAIL naming the missing item. `--lock-probe` enables the
+`KOX_LOCK_DRY=1 quickshell -p lock.qml` config-load probe **only**
+when context is `doctor` **and** stdout is a TTY; otherwise the row
+reports presence-only with the reason (`doctor context required` /
+`TTY required`). The probe is timeout-bounded (3s + kill grace,
+Phase 2 picks the bound per C6): clean exit → PASS `probe:
+clean-exit`; timeout kill → WARN `probe: surfaced-window
+(timeout-killed)`; other exit → FAIL. The no-grab limitation (dry
+mode maps a real always-on-top window; no headless mode exists) is
+stated in code comments and in every lock row message. Probe
+*execution* is UNVERIFIED in the agent environment: no TTY test was
+run against the live session (it would surface the dry window);
+gating (default, `--no-lock-probe`, redirected-stdout TTY guard,
+non-doctor guard) is verified.
+
+**Discrepancies vs blueprint/phase-plan (recorded, not silently
+dropped):**
+
+- **P2-1 (NOTE):** `docs/v2-phase-plan.md` Phase 2 scopes all 18 rows
+  implemented + manifest writing + a RAM measurement script. The
+  Phase 2 prompt narrows this phase to binds + lock implemented, 16
+  rows stubbed, manifest read-only (writing stays with deploy,
+  Phase 6 per C9), and no RAM script. The prompt governs; the
+  phase-plan text is superseded for this phase.
+- **P2-2 (NOTE):** blueprint §4.1's closing proposal (doctor exits 1,
+  update advisory exit 0) is superseded by D7/C1 (doctor and update
+  FAIL → exit 3). The runner follows C1.
+- **P2-3 (NOTE):** bind-count baseline: blueprint row 4 mentions
+  printing count "vs 118 baseline as information"; C9 forbids
+  hardcoding any baseline in checker code. The row prints/compares
+  live vs manifest only.
+- **P1-3 remains deferred (re-confirmed):** motion artifacts are
+  still not wired into `looknfeel.lua`, bar styles, or `kox-panel`;
+  Phase 2 touched only `tests/check.sh` + this file, read the
+  artifacts read-only (Phase 1 greps/regen), and changed no consumer.
+  Row 02 (animation runtime) is stubbed accordingly — when
+  implemented it must not reload-or-fix beyond the one sanctioned
+  v1 reload decision, which needs its own ruling.

@@ -8,15 +8,25 @@
 # ONLY: it lives under tests/, is never deployed, and must never be copied
 # into ~/.local/bin (ownership row O-6, docs/v2-ownership.md).
 #
-# Phase 1 scope (this file): the motion contract greps and the regen
-# check (contracts C2/C3/C4/C8), implemented for real. The 18 health
-# rows below remain Phase 2 stubs (policy table shape only). Exit codes
-# follow the shared taxonomy (contract C1): 0 ok incl. WARN, 1
-# operational, 2 refused-unsafe, 3 health FAIL. Per C4, a Phase 1
+# Phase 1 scope (preserved verbatim below): the motion contract greps
+# and the regen check (contracts C2/C3/C4/C8).
+# Phase 2 scope (this file): the unified 18-row health runner — context
+# enum, per-context severity policy table, exit-taxonomy aggregation
+# (C1/D7), the manifest-aware binds row (C9), and the lock row with
+# presence default + gated --lock-probe (C6). The other 16 rows are
+# structurally complete stubs ([SKIP] not implemented in Phase 2) for
+# later phases to fill without restructuring. Exit codes follow the
+# shared taxonomy (contract C1): 0 ok incl. WARN, 1 operational, 2
+# refused-unsafe (bad context), 3 health FAIL. Per C4, a Phase 1
 # contract/regen failure exits 3 in doctor|update|installer|rollback
-# contexts and is report-only WARN in dry-run.
+# contexts and is report-only WARN in dry-run. The runner never
+# auto-fixes or auto-rollbacks; it only reports (D7).
 #
-# Usage: tests/check.sh <doctor|update|installer|rollback|dry-run> [extra...]
+# Usage: tests/check.sh <doctor|update|installer|rollback|dry-run>
+#        [--lock-probe|--no-lock-probe]
+# Environment: KOX_MANIFEST overrides the deploy-manifest path
+# (default ${XDG_STATE_HOME:-~/.local/state}/kox/manifest) — sandbox
+# fixtures only; the runner itself writes nothing.
 # Runnable without root, network, or a live session. Read-only against
 # the repo except for sandbox temp dirs; never touches live state.
 set -u
@@ -30,39 +40,54 @@ GENERATED_PATHS=(
     ".config/kox-panel/motion.css"
 )
 
-# --- per-context policy table (shape fixed Phase 0; cells filled Phase 2) --
+# --- per-context severity policy table (X2; filled in Phase 2) ----------
+# Format: policy_for <row> prints ONE severity cell for $CONTEXT.
+#   row:      one of the 18 names in ROWS below (blueprint §4.1 order)
+#   severity: FAIL | WARN | INFO | SKIP — what a row FAIL means here:
+#     FAIL  a FAIL result prints [FAIL], counts failed, exits 3 (D7/C1)
+#     WARN  a FAIL result is downgraded to [WARN], exit stays 0
+#     INFO  a FAIL result prints [FAIL] and counts failed for the
+#           summary, but never sets exit 3 (report-only contexts)
+#     SKIP  the row is not run; prints [SKIP] policy-skip, counts skipped
 # Columns: row | doctor | update | installer | rollback | dry-run
-# Cell vocabulary: enforce (FAIL -> exit 3) | warn (WARN, exit stays 0) |
-# skip (SKIP-with-reason, no policy effect) | report (printed, no effect).
-# Phase 2 fills every cell; Phase 0 records the intended depth per row so
-# the table itself is reviewable now. "Depth" notes live in the comment
-# column of docs/v2-phase-plan.md Phase 2.
-policy_for() { # policy_for <row> -> cell for $CONTEXT
+#   doctor    FAIL     all rows (on-demand diagnosis; C1 exit 3 on FAIL)
+#   update    FAIL     all rows (post-deploy health; D7 FAIL -> exit 3)
+#   installer INFO     all rows (§5.2 post-install report; Phase 1 C4
+#                      regen/grep failures still exit 3 per C4 — that
+#                      gate is repo-side, not a health row)
+#   rollback  FAIL     all rows (pre/post gates; Phase 5 fills the rows)
+#   dry-run   INFO     all rows (preview/report only, never mutates)
+# No WARN-tier cells are assigned in Phase 2 deliberately: enforce
+# contexts must not silently downgrade a health FAIL (D7), and report
+# contexts must not affect the exit code. WARN exists as a tier (and as
+# a row RESULT, e.g. binds-manifest WARN per C9) for later phases to
+# assign deliberately when a row is implemented. Unknown row -> SKIP.
+policy_for() { # policy_for <row> -> severity cell for $CONTEXT
     local row="$1"
     case "$CONTEXT:$row" in
-        doctor:01-config-errors)        printf 'enforce\n' ;;
-        doctor:02-animation-runtime)    printf 'enforce\n' ;;
-        doctor:03-mako-slide-rule)      printf 'enforce\n' ;;
-        doctor:04-binds)                printf 'enforce\n' ;;
-        doctor:05-one-waybar)           printf 'enforce\n' ;;
-        doctor:06-panel-daemon)         printf 'enforce\n' ;;
-        doctor:07-mako-alive)           printf 'enforce\n' ;;
-        doctor:08-bluetooth)            printf 'enforce\n' ;;
-        doctor:09-scale-consistency)    printf 'enforce\n' ;;
-        doctor:10-theme-consistency)    printf 'enforce\n' ;;
-        doctor:11-wallpaper)            printf 'enforce\n' ;;
-        doctor:12-bar)                  printf 'enforce\n' ;;
-        doctor:13-cursor)               printf 'enforce\n' ;;
-        doctor:14-services-enabled)     printf 'enforce\n' ;;
-        doctor:15-bluez-polkit)         printf 'enforce\n' ;;
-        doctor:16-kitty-guard)          printf 'enforce\n' ;;
-        doctor:17-lock)                 printf 'enforce\n' ;;
-        doctor:18-pipewire-privileges)  printf 'enforce\n' ;;
-        update:*)    printf 'enforce\n' ;;  # D7: post-update FAIL -> exit 3
-        installer:*) printf 'report\n'  ;;  # §5.2 report; exit policy Phase 2
-        rollback:*)  printf 'enforce\n' ;;  # pre/post gates, Phase 5
-        dry-run:*)   printf 'report\n'  ;;  # preview only, never mutates
-        *)           printf 'skip\n'    ;;
+        doctor:01-config-errors)        printf 'FAIL\n' ;;
+        doctor:02-animation-runtime)    printf 'FAIL\n' ;;
+        doctor:03-mako-slide-rule)      printf 'FAIL\n' ;;
+        doctor:04-binds)                printf 'FAIL\n' ;;
+        doctor:05-one-waybar)           printf 'FAIL\n' ;;
+        doctor:06-panel-daemon)         printf 'FAIL\n' ;;
+        doctor:07-mako-alive)           printf 'FAIL\n' ;;
+        doctor:08-bluetooth)            printf 'FAIL\n' ;;
+        doctor:09-scale-consistency)    printf 'FAIL\n' ;;
+        doctor:10-theme-consistency)    printf 'FAIL\n' ;;
+        doctor:11-wallpaper)            printf 'FAIL\n' ;;
+        doctor:12-bar)                  printf 'FAIL\n' ;;
+        doctor:13-cursor)               printf 'FAIL\n' ;;
+        doctor:14-services-enabled)     printf 'FAIL\n' ;;
+        doctor:15-bluez-polkit)         printf 'FAIL\n' ;;
+        doctor:16-kitty-guard)          printf 'FAIL\n' ;;
+        doctor:17-lock)                 printf 'FAIL\n' ;;
+        doctor:18-pipewire-privileges)  printf 'FAIL\n' ;;
+        update:*)    printf 'FAIL\n' ;;  # D7: post-update FAIL -> exit 3
+        installer:*) printf 'INFO\n' ;;  # §5.2 report-only for health rows
+        rollback:*)  printf 'FAIL\n' ;;  # pre/post gates, Phase 5
+        dry-run:*)   printf 'INFO\n' ;;  # preview only, never mutates
+        *)           printf 'SKIP\n' ;;
     esac
 }
 
@@ -410,37 +435,245 @@ phase1_checks() {
     return 0
 }
 
+# --- Phase 2: unified 18-row health runner (X2/D5/D6/D7; C1/C6/C9) -------
+# One implementation, five contexts, no caller-side row filtering: every
+# row runs in every context and policy_for(row) under $CONTEXT decides
+# its result means (see the policy table comment above). Results are
+# PASS/WARN/FAIL/SKIP; stubs report SKIP with internal success so the
+# exit code comes only from real FAIL-tier results. The runner only
+# reports — it never fixes, reloads, or rolls back anything (D7).
+
+LOCK_PROBE=0
+ROW_RESULT=""
+ROW_MSG=""
+N_PASS=0
+N_WARN=0
+N_FAIL=0
+N_SKIP=0
+ROW_FAIL=0
+
+manifest_path() {
+    if [[ -n "${KOX_MANIFEST:-}" ]]; then
+        printf '%s\n' "$KOX_MANIFEST"
+    else
+        printf '%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}/kox/manifest"
+    fi
+}
+
+live_bind_count() { # echoes live bind count, or nothing when unavailable
+    command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
+    local out count
+    out="$(hyprctl binds -j 2>/dev/null)" || return 0
+    [[ -n "$out" ]] || return 0
+    count="$(printf '%s' "$out" | jq length 2>/dev/null)" || return 0
+    [[ "$count" =~ ^[0-9]+$ ]] && printf '%s\n' "$count"
+    return 0
+}
+
+row_binds() { # 04-binds — manifest-aware (C9/D5/Q2), no hardcoded counts
+    # Key spellings: the Phase 2 prompt's `bind_count=` is primary; the
+    # C9 schema's `binds=` is accepted as fallback. Values: integer,
+    # UNVERIFIED (prompt) or unknown (C9) — the latter two are WARN,
+    # never FAIL. Missing manifest is WARN (pre-v2 deploy). Live
+    # session unavailable is SKIP-with-reason. 0 is the rescue-bind
+    # floor and FAILs (C9). Manifest WRITING is Phase 6, never here.
+    local manifest expected live
+    manifest="$(manifest_path)"
+    live="$(live_bind_count)"
+    ROW_RESULT=""
+    ROW_MSG=""
+    if [[ ! -r "$manifest" ]]; then
+        ROW_RESULT="WARN"
+        ROW_MSG="no manifest at $manifest (pre-v2 deploy); bind count unverified"
+        [[ -n "$live" ]] && ROW_MSG="$ROW_MSG; live binds=$live"
+        return 0
+    fi
+    expected="$(grep -m1 '^bind_count=' "$manifest" 2>/dev/null | cut -d= -f2- || true)"
+    [[ -n "$expected" ]] || expected="$(grep -m1 '^binds=' "$manifest" 2>/dev/null | cut -d= -f2- || true)"
+    expected="$(printf '%s' "$expected" | tr -d ' \r')"
+    case "$expected" in
+        ""|UNVERIFIED|unknown)
+            ROW_RESULT="WARN"
+            ROW_MSG="manifest bind_count=${expected:-empty} unverified (deploy-time derivation pending)"
+            [[ -n "$live" ]] && ROW_MSG="$ROW_MSG; live binds=$live"
+            return 0
+            ;;
+    esac
+    if [[ ! "$expected" =~ ^[0-9]+$ ]]; then
+        ROW_RESULT="WARN"
+        ROW_MSG="manifest bind_count malformed ('$expected'); treated as unverified"
+        return 0
+    fi
+    if (( 10#$expected == 0 )); then
+        ROW_RESULT="FAIL"
+        ROW_MSG="manifest bind_count=0 violates the rescue-bind floor (C9)"
+        return 0
+    fi
+    if [[ -z "$live" ]]; then
+        ROW_RESULT="SKIP"
+        ROW_MSG="live session unavailable (hyprctl binds); manifest binds=$expected not compared"
+        return 0
+    fi
+    if (( 10#$live == 0 )); then
+        ROW_RESULT="FAIL"
+        ROW_MSG="live bind count 0 violates the rescue-bind floor (manifest binds=$expected)"
+        return 0
+    fi
+    if (( 10#$live == 10#$expected )); then
+        ROW_RESULT="PASS"
+        ROW_MSG="binds=$live matches manifest"
+    else
+        ROW_RESULT="WARN"
+        ROW_MSG="live binds=$live differs from manifest binds=$expected (drift; WARN per C9)"
+    fi
+    return 0
+}
+
+row_lock() { # 17-lock — presence default; opt-in TTY+doctor probe (C6)
+    # NO-GRAB LIMITATION (honest, per C6/D6): lock.qml's KOX_LOCK_DRY
+    # mode maps a real Window (WindowStaysOnTopHint + FramelessWindowHint)
+    # and runs entrance/focus timers. There is NO headless/offscreen
+    # validation mode in the file. The probe is therefore config-load
+    # validation only and DOES momentarily surface a window; timeout-
+    # bounded (3s, Phase 2 picks the bound per C6) and never a silent
+    # PASS. It runs ONLY with --lock-probe, ONLY in doctor context,
+    # ONLY when stdout is a TTY. Otherwise: presence-only.
+    local qml="$REPO_ROOT/.config/quickshell/lock.qml"
+    local pam="$REPO_ROOT/.config/quickshell/pam/lock.conf"
+    local missing=""
+    [[ -r "$qml" ]] || missing="$missing lock.qml"
+    [[ -r "$pam" ]] || missing="$missing pam/lock.conf"
+    command -v quickshell >/dev/null 2>&1 || missing="$missing quickshell-binary"
+    ROW_RESULT=""
+    ROW_MSG=""
+    if [[ -n "$missing" ]]; then
+        ROW_RESULT="FAIL"
+        ROW_MSG="lock surface missing:$missing"
+        return 0
+    fi
+    if (( LOCK_PROBE == 0 )); then
+        ROW_RESULT="PASS"
+        ROW_MSG="presence-only (lock.qml + pam/lock.conf readable, quickshell on PATH); KOX_LOCK_DRY probe not requested — no-grab limitation applies (C6)"
+        return 0
+    fi
+    if [[ "$CONTEXT" != "doctor" ]]; then
+        ROW_RESULT="PASS"
+        ROW_MSG="presence-only; probe skipped: doctor context required (C6)"
+        return 0
+    fi
+    if [[ ! -t 1 ]]; then
+        ROW_RESULT="PASS"
+        ROW_MSG="presence-only; probe skipped: TTY required (C6)"
+        return 0
+    fi
+    if ! command -v timeout >/dev/null 2>&1; then
+        ROW_RESULT="WARN"
+        ROW_MSG="presence ok; probe unavailable (timeout missing) — no-grab limitation (C6)"
+        return 0
+    fi
+    local rc=0
+    KOX_LOCK_DRY=1 timeout -k 2 3 quickshell -p "$qml" >/dev/null 2>&1 || rc=$?
+    case "$rc" in
+        0)
+            ROW_RESULT="PASS"
+            ROW_MSG="probe: clean-exit; config-load only — dry run surfaces a window, no headless mode (C6 no-grab limitation)"
+            ;;
+        124)
+            ROW_RESULT="WARN"
+            ROW_MSG="probe: surfaced-window (timeout-killed); config-load reached, dry run surfaces a window — no-grab limitation (C6)"
+            ;;
+        *)
+            ROW_RESULT="FAIL"
+            ROW_MSG="probe: quickshell exited $rc in dry mode (C6)"
+            ;;
+    esac
+    return 0
+}
+
+run_row() { # run_row <row-name> — run one row, apply policy, print, count
+    local row="$1"
+    ROW_RESULT=""
+    ROW_MSG=""
+    case "$row" in
+        04-binds) row_binds ;;
+        17-lock)  row_lock ;;
+        *)        ROW_RESULT="SKIP"; ROW_MSG="not implemented in Phase 2" ;;
+    esac
+    local sev eff="$ROW_RESULT"
+    sev="$(policy_for "$row")"
+    case "$sev" in
+        SKIP)
+            eff="SKIP"
+            ROW_MSG="policy-skip in $CONTEXT ($ROW_MSG)"
+            ;;
+        WARN)
+            [[ "$ROW_RESULT" == "FAIL" ]] && eff="WARN"
+            ;;
+        INFO|FAIL)
+            : ;; # FAIL result stands; INFO never sets ROW_FAIL below
+    esac
+    printf '[%s] %s: %s\n' "$eff" "$row" "$ROW_MSG"
+    case "$eff" in
+        PASS) N_PASS=$((N_PASS + 1)) ;;
+        WARN) N_WARN=$((N_WARN + 1)) ;;
+        FAIL)
+            N_FAIL=$((N_FAIL + 1))
+            [[ "$sev" != "INFO" ]] && ROW_FAIL=1
+            ;;
+        SKIP) N_SKIP=$((N_SKIP + 1)) ;;
+    esac
+    return 0
+}
+
 main() {
     case "$CONTEXT" in
         doctor|update|installer|rollback|dry-run) ;;
         *)
-            printf 'check.sh: usage: tests/check.sh <doctor|update|installer|rollback|dry-run>\n' >&2
+            printf 'check.sh: usage: tests/check.sh <doctor|update|installer|rollback|dry-run> [--lock-probe|--no-lock-probe]\n' >&2
             exit 2
             ;;
     esac
 
+    shift # drop the context; remaining args are flags
+    while (( $# > 0 )); do
+        case "$1" in
+            --lock-probe)    LOCK_PROBE=1 ;;
+            --no-lock-probe) LOCK_PROBE=0 ;;
+            *)
+                printf 'check.sh: unknown argument: %s (operational error, exit 1)\n' "$1" >&2
+                exit 1
+                ;;
+        esac
+        shift
+    done
+
     printf 'check.sh: context=%s\n' "$CONTEXT"
-    printf 'check.sh: Phase 1 motion checks implemented; health rows Phase 2 (stub)\n'
+    printf 'check.sh: Phase 2 health runner (18 rows) + Phase 1 motion contract checks\n'
 
     local row
     for row in "${ROWS[@]}"; do
-        printf '  row %-24s policy=%s not-implemented (Phase 2)\n' \
-            "$row" "$(policy_for "$row")"
+        run_row "$row"
     done
+    printf '%s passed, %s warned, %s failed, %s skipped\n' \
+        "$N_PASS" "$N_WARN" "$N_FAIL" "$N_SKIP"
 
     phase1_checks
 
     review_stub "sandbox-manifest-identical" "6"
 
+    if (( CHECK_FAIL )) && [[ "$CONTEXT" == "dry-run" ]]; then
+        printf 'check.sh: WARN — Phase 1 contract failure (report-only in dry-run, C4)\n'
+        exit 0
+    fi
+    if (( ROW_FAIL )); then
+        printf 'check.sh: FAIL — health row(s) failed at FAIL tier in %s (exit 3, C1/D7)\n' "$CONTEXT"
+        exit 3
+    fi
     if (( CHECK_FAIL )); then
-        if [[ "$CONTEXT" == "dry-run" ]]; then
-            printf 'check.sh: WARN — Phase 1 contract failure (report-only in dry-run, C4)\n'
-            exit 0
-        fi
         printf 'check.sh: FAIL — Phase 1 contract checks failed (exit 3, C1/C4)\n'
         exit 3
     fi
-    printf 'check.sh: OK — Phase 1 contract checks passed\n'
+    printf 'check.sh: OK — Phase 2 health rows + Phase 1 contract checks passed\n'
     exit 0
 }
 
