@@ -654,3 +654,83 @@ preview/snapshot → snapshot wins over a different table theme).
 - **P1-3 remains deferred (re-confirmed):** no motion artifact was
   imported into any live config; `tests/check.sh` Phase 1/2 greps
   and regen still pass unchanged.
+
+## 15. Phase 4 Decisions
+
+Phase 4 implemented (single commit): the `kox update` "what changed"
+summary as a standalone module plus sandbox fixtures. No sacred file
+was edited; `kox update` itself is unchanged until P4-1.
+
+**Module path/owner rationale:** `.local/share/kox/lib/changes.sh`.
+Owner is `kox update` — the module is an implementation detail of
+that existing owner, not a new component, and it creates no state
+files (stdout/report only), so no ownership-table row was added (the
+`docs/v2-ownership.md` table governs surfaces with writers; this
+module writes nothing — recorded here instead, per the Phase 4
+ruling's fallback). Path choice: the repo has **no sourced helper
+library convention** (re-derived: only `/etc/os-release` sourcing and
+`BASH_SOURCE` main-guards in `install.sh`/`kox-scale`), so the
+prompt's fallback path was used. It deploys alongside the other
+`~/.local/share/kox/` staged content (themes, bar styles) and is
+sourceable (functions only, no side effects) as well as directly
+executable via the same `BASH_SOURCE` guard idiom `install.sh` uses.
+
+**Entry-point API (stable for Phase 5 / P4-1, no refactor needed):**
+`kox_changes_summary --from <sha> --to <sha> [--repo DIR]
+[--pkgs-from FILE] [--pkgs-to FILE] [--state-before DIR]
+[--state-after DIR] [--check-script PATH] [--no-runtime]
+[--porcelain] [--with-timestamp]`. Phase 5's journal will simply
+supply `--from` (the recorded pre-update HEAD) — the rollback journal
+is never read by this module, so Phase 5 changes nothing here except
+the caller. Legs: git (explicit refs only; unresolvable →
+UNVERIFIED, never fabricated), package (diffs two snapshot FILES —
+added/removed/upgraded, downgrades flagged; never invokes pacman;
+`vercmp` read-only classification when present), appearance
+(committed appearance paths between the refs — `motion.tokens`,
+motion artifacts, `themes/`, `bar-styles/`, waybar theme CSS,
+`looknfeel.lua` — plus optional live-state dirs; no deltas prints
+exactly `appearance preserved`), runtime (invokes
+`tests/check.sh update`, reports its exit code + summary line;
+reimplements no health row and does not adopt its exit code).
+Output is deterministic (no timestamps unless `--with-timestamp`);
+porcelain mode emits stable `key=value` lines. Exit codes: 0 ok
+(incl. UNVERIFIED legs), 1 operational, 2 reserved-refused (no
+Phase 4 path returns it), never 3.
+
+**P4-1 (post-v2, deferred wiring):** one line (plus OLD_HEAD +
+snapshot capture) in `cmd_update` inside the sacred `.local/bin/kox`:
+after deploy and the health run, call
+`kox_changes_summary --from "$OLD_HEAD" --to <new HEAD> ...`.
+Editing that file is forbidden until the human disposes of the
+dirty worktree; wiring is therefore recorded here, not done.
+
+**Carry-forwards restated:**
+
+- **P3-1 (pending human decision, not a Phase 4 task):** preview
+  leg 6 writes `theme-border`; whether preview should stop writing
+  it (and the picker help-text update) stays parked for a post-v2
+  ruling. Nothing in Phase 4 touches preview.
+- **P3-2 (still pending):** the `kox doctor` orphan-preview hook
+  lives in the sacred `kox` file; recovery currently happens at
+  `kox-theme` invocation only.
+- **P1-3 (still deferred):** motion artifacts remain unwired into
+  live consumers; Phase 4 read tokens/artifacts read-only (git diff
+  paths only) and changed no consumer.
+- **Manifest key spelling:** `bind_count=` (Phase 2 prompt) vs
+  `binds=` (C9) alignment remains a later docs pass; the binds row
+  accepts both, Phase 4 changed nothing here.
+
+**Fixtures:** `tests/changes-fixtures.sh` (the repo's first committed
+fixture suite; Phase 3 drills were uncommitted sandbox runs) builds a
+temp git repo (A→B appearance, B→C docs-only), package snapshots for
+added/removed/upgraded/downgraded, stub `vercmp`/`pacman`/`hyprctl`
+and a stub check script, and asserts: git/path summary, package
+verdicts, exact `appearance preserved`, missing-baseline UNVERIFIED
+at exit 0, zero-write tree-hash equality with clean stub logs,
+runtime delegation (stub exit 3 reported, module exit 0; no row
+names in module source), real `tests/check.sh update` delegation,
+byte-identical porcelain across runs, already-current, sourced
+entry point, state-dir compare, and exit-1 operational errors.
+38 assertions, all passing. No `tests/check.sh` change was needed:
+the 18-row set has no summary row (row counts unchanged from the
+Phase 3 baseline: 1 passed, 1 warned, 0 failed, 16 skipped).
