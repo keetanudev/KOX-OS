@@ -1014,3 +1014,44 @@ in a temporary `arch-port` worktree; results are in the Phase 7
 report. The five sacred files' committed versions come from main via
 the merge as ordinary shared history — their *dirty* modifications
 exist only in the main worktree and are in no commit here.
+
+### 7b Plymouth tail (arch-port only)
+
+Theme location (pre-existing on arch-port): `plymouth/themes/kox/`
+(`kox.plymouth`, `kox.script`, `kox-x.png`, `kox-bar.png`), installed
+to `/usr/share/plymouth/themes/kox` by the existing arch-only
+`install_plymouth()` (theme copy, default-theme set, mkinitcpio hook,
+GRUB splash, initramfs rebuild; self-gates to Arch/systemd). 7b adds:
+`systemctl enable plymouth-start/plymouth-quit/plymouth-quit-wait`
+inside that same gated function (stub-fixture proven under simulated
+Arch/systemd vars; skips on OpenRC vars).
+
+**Motion derivation — embedded, sanctioned exception:** Plymouth
+runs before any user session and cannot read `motion.tokens` at
+runtime, and the script module has no duration/bezier API. The
+values are therefore embedded verbatim in `kox.script`
+(`KOX_MOTION_BASE_MS = 250`, `KOX_MOTION_OUTCUBIC =
+"0.05,0.9,0.1,1.0"` — byte-identical to the v2 base tier + outCubic
+curve) and used by a ~250 ms OutCubic-shaped fade-in in the refresh
+callback. Registered as `exception.plymouth-boot` in `motion.tokens`
+(arch-port only; the shared generator ignores the extra keys and
+regenerated artifacts stay byte-identical — verified). The check
+runner's sanctioned-exceptions list gained `plymouth-boot` on
+arch-port only. **REBOOT-REQUIRED:** splash rendering/fade are
+verified only at the next boot on the Arch machine (checkmate);
+no live boot was attempted and the health row says so in its PASS
+message.
+
+**Health row:** `19-plymouth` exists only on arch-port (main keeps
+the 18-row set). Policy: doctor/installer INFO (report-only),
+update/rollback/dry-run SKIP. It reports theme presence, embedded
+motion values vs tokens, and (only under systemd) service
+enablement; non-systemd systems SKIP with reason
+(`KOX_PLYMOUTH_SYSTEMD` is the fixture seam for the detection
+branch). Row count on arch-port is 19 vs main's 18 — the one
+justified delta.
+
+**Carry-forwards restated:** P1-3 consumer wiring still deferred;
+P3-1 parked; P3-2 doctor hook pending (sacred `kox`); P4-1/P5-1
+wiring post-v2. Plymouth remains arch-port-only and absent from
+main (fixture-asserted via `git ls-tree main`).

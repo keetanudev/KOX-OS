@@ -53,13 +53,17 @@ GENERATED_PATHS=(
 #           summary, but never sets exit 3 (report-only contexts)
 #     SKIP  the row is not run; prints [SKIP] policy-skip, counts skipped
 # Columns: row | doctor | update | installer | rollback | dry-run
-#   doctor    FAIL     all rows (on-demand diagnosis; C1 exit 3 on FAIL)
-#   update    FAIL     all rows (post-deploy health; D7 FAIL -> exit 3)
+#   doctor    FAIL     all rows except 19-plymouth INFO (arch-only row;
+#                      report-only, REBOOT-REQUIRED rendering)
+#   update    FAIL     all rows (post-deploy health; D7 FAIL -> exit 3);
+#                      19-plymouth SKIP
 #   installer INFO     all rows (§5.2 post-install report; Phase 1 C4
 #                      regen/grep failures still exit 3 per C4 — that
 #                      gate is repo-side, not a health row)
-#   rollback  FAIL     all rows (pre/post gates; Phase 5 fills the rows)
-#   dry-run   INFO     all rows (preview/report only, never mutates)
+#   rollback  FAIL     all rows (pre/post gates; Phase 5 fills the rows);
+#                      19-plymouth SKIP
+#   dry-run   INFO     all rows (preview/report only, never mutates);
+#                      19-plymouth SKIP
 # No WARN-tier cells are assigned in Phase 2 deliberately: enforce
 # contexts must not silently downgrade a health FAIL (D7), and report
 # contexts must not affect the exit code. WARN exists as a tier (and as
@@ -86,6 +90,11 @@ policy_for() { # policy_for <row> -> severity cell for $CONTEXT
         doctor:16-kitty-guard)          printf 'FAIL\n' ;;
         doctor:17-lock)                 printf 'FAIL\n' ;;
         doctor:18-pipewire-privileges)  printf 'FAIL\n' ;;
+        doctor:19-plymouth)             printf 'INFO\n' ;;  # arch-only, report-only
+        update:19-plymouth)    printf 'SKIP\n' ;;
+        installer:19-plymouth) printf 'INFO\n' ;;
+        rollback:19-plymouth)  printf 'SKIP\n' ;;
+        dry-run:19-plymouth)   printf 'SKIP\n' ;;
         update:*)    printf 'FAIL\n' ;;  # D7: post-update FAIL -> exit 3
         installer:*) printf 'INFO\n' ;;  # §5.2 report-only for health rows
         rollback:*)  printf 'FAIL\n' ;;  # pre/post gates, Phase 5
@@ -99,7 +108,7 @@ ROWS=(
     05-one-waybar 06-panel-daemon 07-mako-alive 08-bluetooth
     09-scale-consistency 10-theme-consistency 11-wallpaper 12-bar
     13-cursor 14-services-enabled 15-bluez-polkit 16-kitty-guard
-    17-lock 18-pipewire-privileges
+    17-lock 18-pipewire-privileges 19-plymouth
 )
 
 review_stub() { # Phase 0 stubs: named now, implemented in their phases.
@@ -358,7 +367,7 @@ phase1_checks() {
 
     # G10: exceptions registry structure (C8). Exactly the sanctioned
     # names, each with owner + reason + values.
-    local sanctioned="lock-flash lock-shake osd-chase recording-pulse"
+    local sanctioned="lock-flash lock-shake osd-chase plymouth-boot recording-pulse"
     local found
     found="$(sed -n 's/^exception\.\([a-z][a-z-]*\)\.owner=.*/\1/p' "$TOKENS" | sort -u | tr '\n' ' ')"
     found="${found% }"
@@ -597,6 +606,57 @@ row_lock() { # 17-lock — presence default; opt-in TTY+doctor probe (C6)
     return 0
 }
 
+row_plymouth() { # 19-plymouth — arch-port only (Phase 7b); INFO-tier row
+    # Plymouth runs at boot, long before any session: theme presence +
+    # embedded motion values are checkable now, splash rendering and
+    # service activation are REBOOT-REQUIRED (next boot on the Arch
+    # machine). Non-systemd systems SKIP with reason. KOX_PLYMOUTH_SYSTEMD
+    # is a fixture seam for the detection branch (tests only).
+    local sysd="${KOX_PLYMOUTH_SYSTEMD:-}"
+    if [[ -z "$sysd" ]]; then
+        [[ -d /run/systemd/system ]] && sysd=1 || sysd=0
+    fi
+    if [[ "$sysd" != "1" ]]; then
+        ROW_RESULT="SKIP"
+        ROW_MSG="not a systemd system (Plymouth is arch-port-only)"
+        return 0
+    fi
+    local theme_dir="$REPO_ROOT/plymouth/themes/kox" missing=""
+    [[ -r "$theme_dir/kox.plymouth" ]] || missing="$missing kox.plymouth"
+    [[ -r "$theme_dir/kox.script" ]] || missing="$missing kox.script"
+    if [[ -n "$missing" ]]; then
+        ROW_RESULT="FAIL"
+        ROW_MSG="plymouth theme missing:$missing"
+        return 0
+    fi
+    local base oc
+    base="$(token_value duration.base.ms)"
+    oc="$(token_value curve.outCubic.bezier)"
+    if ! grep -Fq "KOX_MOTION_BASE_MS = $base;" "$theme_dir/kox.script" \
+        || ! grep -Fq "KOX_MOTION_OUTCUBIC = \"$oc\";" "$theme_dir/kox.script"; then
+        ROW_RESULT="FAIL"
+        ROW_MSG="plymouth embedded motion values drifted from motion.tokens (base=$base outCubic=$oc)"
+        return 0
+    fi
+    if ! command -v systemctl >/dev/null 2>&1; then
+        ROW_RESULT="SKIP"
+        ROW_MSG="systemctl unavailable; service enablement not checkable"
+        return 0
+    fi
+    local unit svc_missing=""
+    for unit in plymouth-start plymouth-quit plymouth-quit-wait; do
+        systemctl is-enabled --quiet "$unit" 2>/dev/null || svc_missing="$svc_missing $unit"
+    done
+    if [[ -n "$svc_missing" ]]; then
+        ROW_RESULT="FAIL"
+        ROW_MSG="plymouth services not enabled:$svc_missing"
+        return 0
+    fi
+    ROW_RESULT="PASS"
+    ROW_MSG="theme + embedded motion + services ok; REBOOT-REQUIRED: splash rendering verified only at next boot"
+    return 0
+}
+
 run_row() { # run_row <row-name> — run one row, apply policy, print, count
     local row="$1"
     ROW_RESULT=""
@@ -604,6 +664,7 @@ run_row() { # run_row <row-name> — run one row, apply policy, print, count
     case "$row" in
         04-binds) row_binds ;;
         17-lock)  row_lock ;;
+        19-plymouth) row_plymouth ;;
         *)        ROW_RESULT="SKIP"; ROW_MSG="not implemented in Phase 2" ;;
     esac
     local sev eff="$ROW_RESULT"

@@ -72,6 +72,9 @@ exception.lock-flash.values=up_ms=60,up_curve=linear,down_ms=460,down_curve=OutC
 exception.recording-pulse.owner=Waybar custom/recording
 exception.recording-pulse.reason=Infinite status indication, not a state transition
 exception.recording-pulse.values=duration=1s,curve=ease-in-out,iterations=infinite,direction=alternate,opacity_from=1,opacity_to=0.35
+exception.plymouth-boot.owner=Plymouth KOX theme (arch-port only)
+exception.plymouth-boot.reason=Early-boot splash runs before any user session and cannot read runtime tokens; the script module has no duration or bezier API so values are embedded in the theme script
+exception.plymouth-boot.values=duration_ms=250,curve=0.05,0.9,0.1,1.0,source=plymouth/themes/kox/kox.script
 
 # --- Bar accent derivation contract reference (contract C5) ----------------
 # Recorded here only; runtime logic lands in Phase 3 (no code now).

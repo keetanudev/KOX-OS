@@ -1891,6 +1891,17 @@ install_plymouth() {
         warn "mkinitcpio not found; the initramfs was not rebuilt."
     fi
 
+    # Boot services (arch/systemd only; install_plymouth already gated
+    # above). The plymouth package normally enables these via presets;
+    # enable explicitly so a preset-less image still boots the splash.
+    if command -v systemctl >/dev/null 2>&1; then
+        if sudo systemctl enable plymouth-start.service plymouth-quit.service plymouth-quit-wait.service >/dev/null 2>&1; then
+            ok "Plymouth boot services enabled."
+        else
+            warn "Could not enable Plymouth boot services; splash may not appear."
+        fi
+    fi
+
     info "Reboot to see the KOX splash. No reboot was performed."
 }
 

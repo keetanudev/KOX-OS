@@ -1,6 +1,18 @@
 // kox.script — KOX OS Plymouth `script`-module theme.
-// Minimal, no animation: dark background, centered kox-x.png logo.
+// Minimal: dark background, centered kox-x.png logo, short fade-in.
 // Syntax per Plymouth script module: custom functions require `fun`.
+//
+// v2 motion tokens, EMBEDDED (sanctioned exception `plymouth-boot` in
+// motion.tokens, contracts C8): Plymouth runs before any user session
+// and cannot read runtime tokens, and the script module has no
+// duration/bezier API — so the base tier (250 ms) and the koxOutCubic
+// control points are recorded here verbatim and the fade below
+// approximates the OutCubic ease-out shape over ~250 ms at a 60 fps
+// refresh (15 frames). Rendering is REBOOT-REQUIRED to verify
+// (ground-truth §19); nothing here runs in a user session.
+KOX_MOTION_BASE_MS = 250;
+KOX_MOTION_OUTCUBIC = "0.05,0.9,0.1,1.0";
+fade_frame = 0;
 
 Window.SetBackgroundTopColor(0.090, 0.086, 0.118);    // KOX dark #17161e
 Window.SetBackgroundBottomColor(0.090, 0.086, 0.118);
@@ -30,6 +42,14 @@ fun recenter() {
     logo_sprite.SetPosition(Window.GetX() + screen_w / 2 - logo_img.GetWidth() / 2 + GLYPH_OFFSET_X,
                             Window.GetY() + screen_h / 2 - logo_img.GetHeight() / 2 + GLYPH_OFFSET_Y,
                             10);
+    // Fade-in over KOX_MOTION_BASE_MS (~15 refresh frames at 60 fps),
+    // OutCubic-shaped: opacity = 1 - (1-p)^3 for progress p.
+    if (fade_frame < 15) {
+        fade_frame = fade_frame + 1;
+        p = fade_frame / 15;
+        q = 1 - p;
+        logo_sprite.SetOpacity(1 - q * q * q);
+    }
 }
 
 recenter();
