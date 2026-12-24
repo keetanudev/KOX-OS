@@ -734,3 +734,81 @@ entry point, state-dir compare, and exit-1 operational errors.
 38 assertions, all passing. No `tests/check.sh` change was needed:
 the 18-row set has no summary row (row counts unchanged from the
 Phase 3 baseline: 1 passed, 1 warned, 0 failed, 16 skipped).
+
+## 16. Phase 5 Decisions
+
+Phase 5 implemented (single commit): the single-generation rollback
+journal + executor as `.local/share/kox/lib/rollback.sh` (owner
+`kox rollback`, following the Phase 4 lib convention), sandbox
+fixtures in `tests/rollback-fixtures.sh`, and this section. No
+sacred file was edited; the CLI wiring is task **P5-1 (post-v2)**:
+one line in `cmd_update` to call `kox_rollback_journal_write` after
+deploy, and dispatch of `kox rollback` to `kox_rollback_execute` —
+both inside the sacred `.local/bin/kox`, deferred until the human
+disposes of the dirty worktree. The module is sourceable and
+directly executable (`journal-write|journal-read|rollback`
+subcommands), so wiring later needs no refactor.
+
+**Journal (O-4):** `~/.local/state/kox/rollback.json` (the Phase 5
+prompt's "O-3" is the preview-marker row; journal is O-4 in
+`docs/v2-ownership.md` — noted, not edited). Fields exactly as
+specified: `prev_head`, `current_head`, `branch`, `timestamp`,
+`package_diff` {added, removed, upgraded, downgraded},
+`manifest_hash` (sha256 of the deploy manifest file, empty when no
+manifest was supplied). Single-generation: each write atomically
+(temp + rename in the same directory) overwrites the previous
+entry; no history is kept (blueprint §4.3 non-goal). The package
+diff is computed read-only from the two snapshot files the deploy
+passes in — the same Phase 4 snapshot interface, so `kox update`
+wiring (P4-1/P5-1) supplies `--pkgs-from/--pkgs-to` and the journal
+inherits the changes.sh classification (vercmp read-only; downgrades
+flagged in the stored lists).
+
+**Executor + refusal rules (exit 2):** corrupt/missing journal
+(with the blueprint's manual backup-restore pointer printed),
+active preview marker (`preview.json` present, C7/D8), dirty
+worktree (`git status --porcelain` non-empty in the target repo),
+branch mismatch (journal branch ≠ current branch; a detached HEAD
+exactly at the journaled `current_head` is accepted as the expected
+post-rollback state so rollback-of-rollback works in real mode),
+missing/gc'd/non-commit target (`git cat-file -t`), and target ==
+journaled current HEAD. Execution order: refusals → detached
+checkout (real mode; `--simulate` prints what would run and moves
+nothing) → installer (real mode only, `KOX_ASSUME_DEFAULTS=1`) →
+health delegation to `tests/check.sh rollback` (no row logic here;
+exit 3 leaves the journal unswapped and prints the rescue pointer,
+never auto-fixes) → swap re-journaling (prev↔current, package lists
+inverted, manifest hash carried) → package guidance printed.
+Guidance is manual-only (pacman cache/ALA names + versions, never
+executed; packages are never downgraded by this module — D9).
+
+**Fixture proof (60 assertions, all in temp dirs):** journal
+write/read fields + atomicity (no temp leftovers) + single-generation
+overwrite; simulated rollback → swap (lists inverted incl.
+upgraded↔downgraded version flips) → rollback-of-rollback succeeds
+and swaps back; guidance output contains the exact package names
+with the pacman stub log clean; dirty / missing-SHA / branch /
+marker / missing-journal / corrupt-journal refusals each exit 2
+with distinct messages; health-FAIL exits 3 with journal unswapped;
+zero-write tree hash identical (journal lives outside the fixture
+repo by design in fixtures, and is the only file the executor ever
+rewrites); stub logs prove no pacman and no hyprctl calls at all.
+
+**Carry-forwards restated:**
+
+- **P1-3 (still deferred):** motion artifacts remain unwired;
+  Phase 5 read tokens/artifacts not at all (git paths only in
+  fixtures) and changed no consumer.
+- **P3-1 (pending human decision):** preview `theme-border` write
+  + picker help text — untouched, parked post-v2.
+- **P3-2 (still pending):** `kox doctor` orphan-preview hook lives
+  in sacred `kox`; recovery is at `kox-theme` invocation only.
+  (Rollback's marker refusal reads the same marker file, so Phase 5
+  does not depend on P3-2 landing first.)
+- **P4-1 (post-v2):** summary wiring in `cmd_update` still deferred
+  with P5-1; the journal entry point is designed to be called from
+  the same future hook (post-deploy, after health advisory per
+  blueprint §4.3 — journal writes only on successful deploy).
+- **Manifest key alignment:** `bind_count=` vs C9 `binds=` still
+  pending a later docs pass; unchanged this phase (the journal
+  stores only the manifest file's sha256, no parsed binds key).
