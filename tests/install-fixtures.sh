@@ -238,6 +238,54 @@ else
   ok "negative perturbation detected (walker drift fails the identical test)"
 fi
 
+echo "== static bind derivation (synthetic + repo cross-check + unparseable) =="
+CFG="$WORK/static-cfg"
+mkdir -p "$CFG"
+cat > "$CFG/bindings.lua" <<'EOF'
+local function safe_bind(keys, action, opts)
+  local ok, err = pcall(hl.bind, keys, action, opts)
+end
+safe_bind("SUPER + A", 1)
+safe_bind("SUPER + B", 2)
+safe_bind("SUPER + C", 3)
+safe_bind("SUPER + D", 4)
+safe_bind("SUPER + E", 5)
+for i = 1, 3 do
+  safe_bind("SUPER + " .. i, i)
+  safe_bind("SUPER + SHIFT + " .. i, i)
+end
+EOF
+cat > "$CFG/hyprland.lua" <<'EOF'
+local ok, bind = pcall(hl.bind, "SUPER + SHIFT + ESCAPE", fn)
+EOF
+static_count() { # $1=config-dir -> sourced installer derivation
+  ( export HOME="$WORK" TERM=dumb
+    source "$ROOT/install.sh" >/dev/null 2>&1
+    static_bind_count "$1" )
+}
+[[ "$(static_count "$CFG")" == "11" ]] && ok "static synthetic: 5 + loop 3x2 = 11 (rescue excluded)" || bad "static synthetic count ($(static_count "$CFG"))"
+# Repo cross-check: the expected 118 is a FIXTURE expectation over the
+# current repo config (91 textual - 3 loop-body + 30 loop-expanded),
+# asserted here only — never a baseline in checker/installer code.
+[[ "$(static_count "$ROOT/.config/hypr")" == "118" ]] && ok "repo cross-check: static derivation == 118" || bad "repo cross-check ($(static_count "$ROOT/.config/hypr"))"
+cat > "$CFG/bindings.lua" <<'EOF'
+local function safe_bind(keys, action, opts)
+  local ok, err = pcall(hl.bind, keys, action, opts)
+end
+for k, v in pairs(t) do
+  safe_bind(k, v)
+end
+EOF
+[[ "$(static_count "$CFG")" == "UNVERIFIED" ]] && ok "generic-loop binds -> UNVERIFIED (conservative)" || bad "generic loop fallback"
+cat > "$CFG/bindings.lua" <<'EOF'
+local function safe_bind(keys, action, opts)
+  local ok, err = pcall(hl.bind, keys, action, opts)
+end
+local ok, v = pcall(dofile, some_dynamic_path)
+safe_bind("SUPER + A", 1)
+EOF
+[[ "$(static_count "$CFG")" == "UNVERIFIED" ]] && ok "dynamic dofile -> UNVERIFIED (conservative)" || bad "dynamic dofile fallback"
+
 if [[ $IDENTICAL_ONLY -eq 1 ]]; then
   echo "RESULT(identical-only): pass=$PASS fail=$FAIL"
   [[ $FAIL -eq 0 ]]
@@ -252,7 +300,8 @@ check_contains "$WORK/dryhuman.log" "Plan summary:" "human plan summary"
 [[ "$(tree_hash "$H_DRY")" == "$dry_hash_before" ]] && ok "human dry-run also zero-write" || bad "human dry-run zero-write"
 
 echo "== manifest writing (real deploy) =="
-check_contains "$H_REAL/.local/state/kox/manifest" "bind_count=3" "manifest bind_count derived from deployed binds (stub session)"
+check_contains "$H_REAL/.local/state/kox/manifest" "bind_count=118" "manifest bind_count is STATIC count of deployed repo config"
+check_contains "$H_REAL/.local/state/kox/manifest" "bind_count_live=3" "manifest bind_count_live is informational stub-session count"
 grep -q '^deployed_at=[0-9]' "$H_REAL/.local/state/kox/manifest" && ok "manifest deployed_at epoch" || bad "manifest deployed_at"
 [[ -z "$(find "$H_REAL/.local/state/kox" -name '.manifest.*' 2>/dev/null)" ]] && ok "manifest atomic (no temp leftovers)" || bad "manifest temp leftovers"
 
@@ -270,11 +319,14 @@ chmod +x "$WORK/stubbin-fail/hyprctl"
 (
   export HOME="$H_NS" PATH="$WORK/stubbin-fail:/usr/bin:/bin" TERM=dumb
   source "$TPL/install.sh"
-  TARGET_HOME="$H_NS"
+  # Static derivation reads the DEPLOYED tree (home-real from the stubbed
+  # real deploy above); the failing hyprctl stub simulates no session.
+  TARGET_HOME="$H_REAL"
   REPO_DIR="$TPL"
   write_deploy_manifest >/dev/null 2>&1
 )
-check_contains "$H_NS/.local/state/kox/manifest" "bind_count=UNVERIFIED" "no-session manifest UNVERIFIED"
+check_contains "$H_REAL/.local/state/kox/manifest" "bind_count=118" "no-session deploy still writes real STATIC bind_count"
+check_contains "$H_REAL/.local/state/kox/manifest" "bind_count_live=UNVERIFIED" "no-session live field UNVERIFIED (informational only)"
 
 echo "== binds row integration (real tests/check.sh doctor) =="
 fx3() { # $1=binds-json $2=manifest-content-or-absent
@@ -298,6 +350,19 @@ rc=$(fx3 "$(printf '[{},{},{}]')" "bind_count=0
 rc=$(fx3 "$(printf '[{},{},{}]')" "absent"); grep -q '^\[WARN\] 04-binds' "$WORK/binds-out.txt" && ok "binds missing manifest WARN (exit $rc)" || bad "binds missing WARN"
 rc=$(fx3 "$(printf '[{},{},{}]')" "bind_count=UNVERIFIED
 "); grep -q '^\[WARN\] 04-binds' "$WORK/binds-out.txt" && ok "binds UNVERIFIED WARN (exit $rc)" || bad "binds UNVERIFIED WARN"
+# Detection power (the 6a defect): correct static manifest (118) vs a
+# live session answering 117 must WARN — live-vs-static, not live-vs-live.
+B117="$(python3 -c 'import json,sys; sys.stdout.write(json.dumps([{}]*117))')"
+rc=$(fx3 "$B117" "bind_count=118
+bind_count_live=118
+"); grep -q '^\[WARN\] 04-binds.*binds=117 differs from manifest binds=118' "$WORK/binds-out.txt" && ok "detection-power: live 117 vs static 118 WARN" || bad "detection-power fixture"
+# bind_count_live must never influence the verdict:
+rc=$(fx3 "$(printf '[{},{},{}]')" "bind_count=3
+bind_count_live=2
+"); grep -q '^\[PASS\] 04-binds' "$WORK/binds-out.txt" && ok "bind_count_live differing ignored (PASS on static match)" || bad "bind_count_live ignored PASS"
+rc=$(fx3 "$(printf '[{},{},{}]')" "bind_count=2
+bind_count_live=3
+"); grep -q '^\[WARN\] 04-binds' "$WORK/binds-out.txt" && ok "bind_count_live matching live does not rescue mismatch WARN" || bad "bind_count_live ignored WARN"
 
 echo "== post-install report split (from stubbed real deploy log) =="
 check_contains "$WORK/real.log" "Live-verifiable now" "report live-verifiable section"

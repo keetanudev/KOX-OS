@@ -1856,18 +1856,128 @@ dry_run_main() { # $@ = original args (scans for --porcelain)
 # binds health row then WARNs, never FAILs, per C9). Doctor/check and
 # dry-run never write this file.
 # -----------------------------------------------------------------------------
+# Static bind derivation (Phase 6c; contract C9 as corrected): count
+# the binds the DEPLOYED config source will register, without any
+# session. Understood forms (anything else -> UNVERIFIED, never guess):
+#   - statement-initial `safe_bind(` calls in any .config/hypr/*.lua
+#     (the safe_bind definition line itself is not a call);
+#   - numeric loops `for v = a, b [, step] do ... end` with integer
+#     literal bounds: body statement-initial safe_bind calls multiply
+#     by the iteration count; nested blocks inside such a loop are
+#     not understood (UNVERIFIED);
+#   - conditional (if-block) statement-initial safe_bind calls count
+#     once each: the static expectation is what the deployed source
+#     registers where its guarded DSP APIs exist (the healthy state);
+#   - the rescue `pcall(hl.bind, ...)` in hyprland.lua counts ZERO:
+#     it is a temporary guard removed once bindings register;
+#   - `hl.bind` inside the safe_bind definition is its implementation,
+#     not a bind; any other hl.bind occurrence -> UNVERIFIED;
+#   - known dynamic loads only: dofile/loadfile with a literal
+#     ".config/hypr/<name>.lua" path, literal require("name"), and
+#     hyprland.lua's `pcall(require, module)` loader loop. Generic
+#     for/while loops containing binds, dynamic generation beyond the
+#     numeric form, nested numeric loops, non-statement-initial
+#     safe_bind uses, missing bindings.lua/hyprland.lua -> UNVERIFIED.
+static_bind_count() { # $1 = deployed .config/hypr dir -> count|UNVERIFIED
+    local cfg="$1"
+    [[ -d "$cfg" && -f "$cfg/bindings.lua" && -f "$cfg/hyprland.lua" ]] || { printf 'UNVERIFIED\n'; return 0; }
+    local total=0 f n
+    for f in "$cfg"/*.lua; do
+        n="$(awk '
+function indent_of(s,   x) { x = 0; while (substr(s, x + 1, 1) == " ") x++; return substr(s, 1, x) }
+function fail() { exit 42 }
+BEGIN { total = 0; in_def = 0; def_indent = ""; loop_mode = 0; loop_indent = ""; loop_iters = 0; loop_binds = 0 }
+FNR == 1 { in_def = 0; loop_mode = 0; loop_binds = 0 }
+/^[ \t]*--/ { next }
+{
+    line = $0
+    ind = indent_of(line)
+    rest = substr(line, length(ind) + 1)
+
+    if (in_def) {
+        if (ind == def_indent && rest ~ /^end(\s|$)/) in_def = 0
+        next
+    }
+    if (line ~ /local[ \t]+function[ \t]+safe_bind[ \t]*\(/) { in_def = 1; def_indent = ind; next }
+
+    # dynamic loads: only known literal forms are understood
+    if (line ~ /\<(dofile|loadfile)\>/) {
+        if (line !~ /"[^"]*\.config\/hypr\/[A-Za-z0-9_.-]+\.lua"/ && line !~ /\x27[^\x27]*\.config\/hypr\/[A-Za-z0-9_.-]+\.lua\x27/) fail()
+    }
+    if (line ~ /\<require\>[ \t]*\(/) {
+        if (line !~ /require[ \t]*\([ \t]*"[^"]+"[ \t]*\)/) fail()
+    } else if (line ~ /\<require\>/) {
+        if (line !~ /require[ \t]*,[ \t]*module/) fail()
+    }
+
+    # hl.bind occurrences (rescue form in hyprland.lua excluded)
+    if (line ~ /hl\.bind[ \t]*\(/) {
+        is_rescue = (FILENAME ~ /hyprland\.lua$/ && line ~ /pcall\([ \t]*hl\.bind[ \t]*,/)
+        if (!is_rescue) fail()
+    }
+
+    # safe_bind occurrences
+    has_sb = (line ~ /\<safe_bind\>/)
+    if (has_sb) {
+        if (rest ~ /^safe_bind[ \t]*\(/ && line !~ /\<safe_bind\>.*\<safe_bind\>/) {
+            if (loop_mode == 1) loop_binds++
+            else if (loop_mode == 2) fail()
+            else total++
+        } else fail()
+    }
+
+    # loop open/close tracking (indent-based; numeric form understood)
+    if (loop_mode > 0) {
+        if (substr(line, 1, length(loop_indent)) == loop_indent && substr(line, length(loop_indent) + 1) ~ /^end(\s|$)/) {
+            if (loop_mode == 1) total += loop_binds * loop_iters
+            loop_mode = 0; loop_binds = 0
+            next
+        }
+        if (loop_mode == 1 && rest ~ /^(for|while|if|function|do)(\s|$)/) fail()
+    } else if (rest ~ /^for[ \t]+[A-Za-z_][A-Za-z0-9_]*[ \t]*=[ \t]*-?[0-9]+[ \t]*,/ ) {
+        # numeric loop: parse bounds after =
+        after = substr(line, index(line, "=") + 1)
+        # strip trailing do / comment
+        sub(/[ \t]*do[ \t]*(--.*)?$/, "", after)
+        sub(/[ \t]*--.*$/, "", after)
+        nspan = split(after, parts, ",")
+        if (nspan < 2 || nspan > 3) fail()
+        for (i = 1; i <= nspan; i++) {
+            gsub(/[ \t]/, "", parts[i])
+            if (parts[i] !~ /^-?[0-9]+$/) fail()
+        }
+        lo = parts[1] + 0; hi = parts[2] + 0; step = (nspan == 3 ? parts[3] + 0 : 1)
+        if (step == 0) fail()
+        if ((hi - lo) * step < 0) loop_iters = 0
+        else loop_iters = int((hi - lo) / step) + 1
+        loop_mode = 1; loop_indent = ind; loop_binds = 0
+    } else if (rest ~ /^for(\s|$)/ || rest ~ /^while(\s|$)/) {
+        if (rest ~ /\<do\>/) { loop_mode = 2; loop_indent = ind }
+    }
+}
+END { if (loop_mode > 0 || in_def) exit 42; print total }
+' "$f" 2>/dev/null)" || { printf 'UNVERIFIED\n'; return 0; }
+        [[ "$n" =~ ^[0-9]+$ ]] || { printf 'UNVERIFIED\n'; return 0; }
+        total=$((total + n))
+    done
+    printf '%s\n' "$total"
+}
+
 write_deploy_manifest() {
     local state_dir="$TARGET_HOME/.local/state/kox"
     local dest="$state_dir/manifest"
     mkdir -p -- "$state_dir" || { warn "Could not create $state_dir for the deploy manifest."; return 0; }
 
-    local binds="UNVERIFIED"
+    # Static expected count from the deployed source (never a session);
+    # live count is informational only and influences no verdict.
+    local binds binds_live="UNVERIFIED"
+    binds="$(static_bind_count "$TARGET_HOME/.config/hypr")"
     if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
         local binds_out binds_n
         binds_out="$(hyprctl binds -j 2>/dev/null || true)"
         if [[ -n "$binds_out" ]]; then
             binds_n="$(printf '%s' "$binds_out" | jq length 2>/dev/null || true)"
-            [[ "$binds_n" =~ ^[0-9]+$ ]] && binds="$binds_n"
+            [[ "$binds_n" =~ ^[0-9]+$ ]] && binds_live="$binds_n"
         fi
     fi
 
@@ -1879,6 +1989,7 @@ write_deploy_manifest() {
     tmp="$(mktemp "$state_dir/.manifest.XXXXXX")" || { warn "Could not write deploy manifest temp file."; return 0; }
     if {
         printf 'bind_count=%s\n' "$binds"
+        printf 'bind_count_live=%s\n' "$binds_live"
         printf 'deployed_head=%s\n' "$deployed_head"
         printf 'branch=%s\n' "$branch"
         printf 'deployed_at=%s\n' "$(date +%s)"

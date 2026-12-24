@@ -218,19 +218,38 @@ by doctor** (D5). Minimum keys:
 
 ```
 bind_count=<non-negative integer>|UNVERIFIED
+bind_count_live=<non-negative integer>|UNVERIFIED
 deployed_head=<full git sha>
 branch=<main|arch-port>
 deployed_at=<epoch seconds>
 ```
 
-Canonical key is **`bind_count=`** (aligned in Phase 6a; the legacy
-C9 spelling `binds=` is still accepted by the checker as a fallback).
-Derivation: `bind_count` = `hyprctl binds -j | jq length` **at deploy
-time** — from the deployed configuration's runtime binds when a
-session is reachable after deploy; `UNVERIFIED` when no session
-exists at deploy time (fresh install — the
-`reload_hyprland_if_running` case). Only deploy writes the manifest;
-doctor/check and installer dry-run never write it. The checker (Phase 2):
+Canonical key is **`bind_count=`** (aligned in Phase 6a, derivation
+corrected in Phase 6c; the legacy spelling `binds=` is still accepted
+by the checker as a fallback). Semantics are **static-expected**:
+`bind_count` is derived at deploy time from the **deployed config
+source tree** (`~/.config/hypr/*.lua` as deployed), never from a
+live session — derivation forms understood: statement-initial
+`safe_bind(` calls (conditional blocks count once each), numeric
+`for v = a, b [, step] do` loops (body calls × iteration count),
+the `safe_bind` definition itself and its internal `hl.bind`
+excluded, and the `hyprland.lua` rescue `pcall(hl.bind, …)` excluded
+(temporary guard, removed when the keymap registers). Known literal
+dynamic loads (`dofile` of a literal `.config/hypr/*.lua` path,
+literal `require("name")`, `hyprland.lua`'s `pcall(require, module)`
+loader over its literal module list) are understood because every
+`.lua` file in the tree is scanned. Anything else — generic
+`for`/`while` loops containing binds, nested blocks inside a numeric
+loop, non-statement-initial `safe_bind` uses, other `hl.bind` calls,
+unresolvable dynamic loads, missing `bindings.lua`/`hyprland.lua` —
+yields `bind_count=UNVERIFIED`: a wrong expected count is worse than
+an honest unknown. No session is required, so a TTY install with no
+session still produces a real static count. `bind_count_live=` is
+captured post-deploy only if a session answers and is
+**informational only** — the checker compares live against
+`bind_count=` alone and never reads the live field. Only deploy
+writes the manifest; doctor/check and installer dry-run never write
+it. The checker (Phase 2):
 
 - `bind_count=0` (or a live count of 0) → **FAIL** (exit 3). The `> 0` floor is
   the rescue-bind contract (ground truth §3).

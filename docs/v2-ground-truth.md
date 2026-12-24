@@ -922,3 +922,72 @@ lifted in a later, separately approved change):
    swap → rollback-of-rollback, with the session observed end to
    end. REBOOT-REQUIRED class evidence; agent sandbox drills do
    not substitute.
+
+## 18. Phase 6c — derivation correction
+
+**Deviation (6a, corrected here):** 6a derived `bind_count` from
+`hyprctl binds -j | jq length` after deploy. That records the live
+session as its own expectation: the binds row then compares live
+against live and cannot detect a deploy that produced the wrong
+count (it would record the broken value and PASS), and every
+session-less (TTY) install got `UNVERIFIED`. Ruling Q2 always
+specified static-from-deployed-source semantics.
+
+**Correction:** `write_deploy_manifest` now derives `bind_count`
+statically from the deployed `~/.config/hypr/*.lua` tree via
+`static_bind_count` (no session needed), and records the post-deploy
+live count separately as informational **`bind_count_live=`**,
+which no verdict ever reads (checker fixtures prove a differing
+live field cannot change PASS/WARN outcomes). C9 rewritten to
+match; legacy `binds=` acceptance in the checker stays.
+
+**Understood forms (conservative — anything else is `UNVERIFIED`):**
+statement-initial `safe_bind(` calls in any deployed `hypr/*.lua`
+(conditional blocks count once each); numeric `for v = a, b [, step]
+do` loops with integer literal bounds (body calls × iterations;
+no nested blocks inside); the `safe_bind` definition and its
+internal `hl.bind` excluded; the `hyprland.lua` rescue
+`pcall(hl.bind, …)` excluded (temporary guard removed in the
+healthy steady state); known literal dynamic loads only
+(`dofile`/`loadfile` with a literal `.config/hypr/*.lua` path,
+literal `require("name")`, the loader's `pcall(require, module)`).
+Generic `for`/`while` loops containing binds, nested numeric-loop
+blocks, non-statement-initial `safe_bind` uses, other `hl.bind`
+calls, unresolvable dynamic loads, or missing
+`bindings.lua`/`hyprland.lua` all yield `UNVERIFIED`. Two awk
+lessons are baked in: gawk regex `\b` is backspace (word boundaries
+are `\<…\>`), and `pcall(dofile, …)` comma form must be recognised
+alongside direct-call form.
+
+**Repo cross-check (re-derived, not trusted):** 91 textual
+statement-initial `safe_bind(` calls in `bindings.lua`, of which 3
+sit inside the single `for i = 1, 10` loop → 88 + 3×10 = **118**,
+equal to the live `hyprctl binds -j | jq length` = 118 and to the
+Step-0 figure. The fixture asserts 118 against the repo config as a
+fixture expectation only — no baseline exists in checker or
+installer code (two early derivation bugs — the `\b` regex class
+and the dofile-literal path shape — were caught precisely because
+the conservative fallback returned UNVERIFIED instead of a guess,
+and the fixtures now lock the generic-loop/dynamic-load fallbacks).
+
+**Human-drill checklist (record only — do not execute in-agent):**
+
+1. `sudo ./install.sh --dry-run` must refuse (root rule, mirrored
+   by construction via shared `refuse_root`) and write nothing —
+   safe because dry-run is zero-write. Recorded expectation is
+   exit 2 and write-nothing; note the installer's existing `die()`
+   exits **1** for this refusal today, so the drill must reconcile
+   exit-code expectation vs die() contract before asserting 2.
+2. Live picker browse (P3-3): preview legs fire on navigation,
+   Esc byte-reverts, Enter commits — human-observed only.
+3. Real-mode rollback drill: gated by 6b; execute only after the
+   §17 required-before-enable checklist is completed in the wiring
+   phase (detached-HEAD semantics, no-package deploy mode,
+   remaining blueprint refusals, supervised drill on both machines).
+
+**Carry-forwards restated:** P1-3 consumer wiring still deferred;
+P3-1 parked pending human decision; P3-2 doctor hook still pending
+(sacred `kox`); P4-1 summary wiring and P5-1 rollback wiring still
+post-v2 (one-line hooks in sacred `kox`). Manifest-key alignment
+(`bind_count=` canonical since 6a) stands; `bind_count_live=` is
+new in 6c and informational-only.

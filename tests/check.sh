@@ -474,12 +474,16 @@ live_bind_count() { # echoes live bind count, or nothing when unavailable
 }
 
 row_binds() { # 04-binds — manifest-aware (C9/D5/Q2), no hardcoded counts
-    # Key spellings: the Phase 2 prompt's `bind_count=` is primary; the
-    # C9 schema's `binds=` is accepted as fallback. Values: integer,
-    # UNVERIFIED (prompt) or unknown (C9) — the latter two are WARN,
+    # Expected value is the STATIC deploy-time derivation recorded as
+    # `bind_count=` (Phase 6c): what the deployed config source
+    # registers. `bind_count_live=` in the manifest is informational
+    # only and is deliberately never read here — comparing live
+    # against live could not detect a wrong deploy. Key spellings:
+    # canonical `bind_count=` (fallback legacy `binds=` accepted).
+    # Values: integer, UNVERIFIED or unknown — the latter are WARN,
     # never FAIL. Missing manifest is WARN (pre-v2 deploy). Live
     # session unavailable is SKIP-with-reason. 0 is the rescue-bind
-    # floor and FAILs (C9). Manifest WRITING is Phase 6, never here.
+    # floor and FAILs (C9). Manifest WRITING is deploy-only, never here.
     local manifest expected live
     manifest="$(manifest_path)"
     live="$(live_bind_count)"
