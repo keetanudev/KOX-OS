@@ -24,6 +24,9 @@
 #       Query journal state. Exit 1 when missing/corrupt.
 #   kox_rollback_execute [--repo DIR] [--journal FILE]
 #       [--check-script PATH] [--simulate] [--timestamp EPOCH]
+#       REAL MODE IS GATED OFF in v2 (Phase 6b): without --simulate this
+#       refuses exit 2 pointing at task P5-1 until the §17 checklist in
+#       docs/v2-ground-truth.md is verified in the wiring phase.
 #       Refusals (exit 2): corrupt/missing journal, active preview
 #       marker (C7/D8), dirty worktree, branch mismatch, missing/gc'd
 #       target SHA, target == current HEAD. Execution: detached
@@ -312,6 +315,15 @@ kox_rollback_execute() { # documented entry point (see header)
     [[ -n "$ts" ]] || ts="$(date +%s)"
     [[ "$ts" =~ ^[0-9]+$ ]] || { printf 'kox-rollback: invalid timestamp\n' >&2; return 1; }
     [[ -n "$check_script" ]] || check_script="$repo/tests/check.sh"
+
+    # Phase 6b safety gate (refusal-only; no behavior fix): real-mode
+    # rollback stays disabled until the §17 required-before-enable
+    # checklist is verified during P5-1 wiring. Simulate unaffected.
+    if (( simulate == 0 )); then
+        printf 'refused: real-mode rollback is not enabled in v2 (task P5-1; see docs/v2-ground-truth.md §17 required-before-enable checklist)\n' >&2
+        printf 'hint: use --simulate for a dry preview of the rollback plan\n' >&2
+        return 2
+    fi
 
     local journal
     journal="$(_kox_rb_journal_path "$journal_arg")"

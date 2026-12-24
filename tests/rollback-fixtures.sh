@@ -230,5 +230,18 @@ run_mod journal-write --prev "nothex!" --current "$SHA_B" --branch main
 run_mod bogus-subcommand
 [[ $RC -eq 1 ]] && ok "R10 unknown subcommand exit 1" || bad "R10 unknown ($RC)"
 
+echo "== R11 real-mode gate (Phase 6b): refuses exit 2, simulate unaffected =="
+write_journal_ab 1700000000
+: > "$STUBLOG"
+run_mod rollback --repo "$FIX" --check-script "$WORK/stub-check-ok.sh"
+[[ $RC -eq 2 ]] && ok "R11 real-mode exit 2" || bad "R11 real-mode exit ($RC)"
+check_contains "$WORK/err.txt" "real-mode rollback is not enabled in v2" "R11 gate message"
+check_contains "$WORK/err.txt" "P5-1" "R11 gate points at P5-1"
+check_contains "$JOURNAL" "\"prev_head\": \"$SHA_A\"" "R11 journal unchanged by gated refusal"
+check_not_contains "$STUBLOG" "STUBCHECK" "R11 health check not invoked in gated real mode"
+run_mod rollback --repo "$FIX" --simulate --check-script "$WORK/stub-check-ok.sh" --timestamp 1700000011
+[[ $RC -eq 0 ]] && ok "R11 simulate still passes after gate" || bad "R11 simulate ($RC)"
+check_contains "$JOURNAL" "\"prev_head\": \"$SHA_B\"" "R11 simulate swaps as before"
+
 echo "RESULT: pass=$PASS fail=$FAIL (work=$WORK)"
 [[ $FAIL -eq 0 ]]

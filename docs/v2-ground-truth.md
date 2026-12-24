@@ -888,3 +888,37 @@ P3-1 parked pending human decision; P3-2 doctor hook pending
 (sacred `kox`); P4-1 summary wiring and P5-1 rollback wiring both
 post-v2 (one-line hooks in sacred `kox`). Manifest-key alignment
 is closed by 6a.
+
+**6b — rollback real-mode gate (refusal-only):** the non-`--simulate`
+path of `kox_rollback_execute` now refuses immediately with exit 2
+(“real-mode rollback is not enabled in v2”, pointing at P5-1 and this
+section). `--simulate`, journal write/read, swap logic, and every
+existing refusal are behavior-identical (rollback fixtures green,
+plus the new R11 gate drill: real mode exit 2 with journal unchanged
+and health check never invoked; simulate still swaps). No real-mode
+behavior was fixed — that is deliberate until the checklist below is
+verified in the wiring phase (P5-1).
+
+Required-before-enable checklist (all must hold before the gate is
+lifted in a later, separately approved change):
+
+1. **Detached-HEAD vs branch-mismatch semantics resolved:** a real
+   detached checkout leaves no current branch, so the branch
+   refusal would block a second real rollback (the fixture R2 pass
+   exists only because `--simulate` does not check out). Decide and
+   prove the detached-state acceptance rule (e.g. HEAD == journaled
+   `current_head`, already coded as the acceptance branch — needs a
+   live drill, not just inspection).
+2. **Verified no-package deploy mode** for any installer invocation
+   from rollback (D9): the real-mode installer leg must be proven
+   to run zero package mutations (stubbed + supervised drill).
+3. **Blueprint refusals not yet implemented:** ancestor check
+   (target must be an ancestor of the current branch — interacts
+   with item 1), target-tree install preflight (`git archive` to
+   temp + completeness check before deploying), and
+   distro/journal-territory checks.
+4. **Live, human-supervised rollback drill on both machines**
+   (Artix/OpenRC + Arch/systemd): checkout → install → health →
+   swap → rollback-of-rollback, with the session observed end to
+   end. REBOOT-REQUIRED class evidence; agent sandbox drills do
+   not substitute.
