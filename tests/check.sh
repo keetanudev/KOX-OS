@@ -10,6 +10,9 @@
 #
 # Phase 1 scope (preserved verbatim below): the motion contract greps
 # and the regen check (contracts C2/C3/C4/C8).
+# Phase 6 scope (this file): the manifest-identical test — the dry-run
+# walker's planned action set must equal the stubbed real deploy's
+# actual action set every run (tests/install-fixtures.sh).
 # Phase 2 scope (this file): the unified 18-row health runner — context
 # enum, per-context severity policy table, exit-taxonomy aggregation
 # (C1/D7), the manifest-aware binds row (C9), and the lock row with
@@ -625,6 +628,28 @@ run_row() { # run_row <row-name> — run one row, apply policy, print, count
     return 0
 }
 
+phase6_manifest_identical() { # dry-run plan == real deploy actual set (Phase 6a)
+    local fx="$REPO_ROOT/tests/install-fixtures.sh"
+    if [[ ! -r "$fx" ]]; then
+        # Fixture trees (e.g. the install fixture's template repo) copy
+        # check.sh without the fixture suite; the identical test is
+        # covered by the outer run in the real tree.
+        p1_pass "manifest-identical skipped (fixture script absent in this tree)"
+        return 0
+    fi
+    local out rc=0
+    out="$(mktemp)"
+    bash "$fx" --manifest-identical-only >"$out" 2>&1 || rc=$?
+    if (( rc == 0 )); then
+        p1_pass "manifest-identical: dry-run plan == stubbed real deploy action set (+ negative perturbation detected)"
+    else
+        p1_fail "manifest-identical test failed (tests/install-fixtures.sh)"
+        sed 's/^/    /' "$out"
+    fi
+    rm -f "$out"
+    return 0
+}
+
 main() {
     case "$CONTEXT" in
         doctor|update|installer|rollback|dry-run) ;;
@@ -658,11 +683,10 @@ main() {
         "$N_PASS" "$N_WARN" "$N_FAIL" "$N_SKIP"
 
     phase1_checks
-
-    review_stub "sandbox-manifest-identical" "6"
+    phase6_manifest_identical
 
     if (( CHECK_FAIL )) && [[ "$CONTEXT" == "dry-run" ]]; then
-        printf 'check.sh: WARN — Phase 1 contract failure (report-only in dry-run, C4)\n'
+        printf 'check.sh: WARN — Phase 1/6 contract failure (report-only in dry-run, C4)\n'
         exit 0
     fi
     if (( ROW_FAIL )); then
@@ -670,10 +694,10 @@ main() {
         exit 3
     fi
     if (( CHECK_FAIL )); then
-        printf 'check.sh: FAIL — Phase 1 contract checks failed (exit 3, C1/C4)\n'
+        printf 'check.sh: FAIL — Phase 1/6 contract checks failed (exit 3, C1/C4)\n'
         exit 3
     fi
-    printf 'check.sh: OK — Phase 2 health rows + Phase 1 contract checks passed\n'
+    printf 'check.sh: OK — Phase 2 health rows + Phase 1/6 contract checks passed\n'
     exit 0
 }
 

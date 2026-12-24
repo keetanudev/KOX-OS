@@ -79,6 +79,7 @@ PROFILE_FILE="$TARGET_HOME/.bash_profile"
 WALLPAPER_DIR="$TARGET_HOME/Pictures/Wallpapers"
 
 BACKUP_DIR=""
+DRY_RUN=0
 KOX_USER_NAME=""
 SUDO_KEEPALIVE_PID=""
 PLATFORM_LABEL=""
@@ -548,24 +549,7 @@ detect_platform() {
 # -----------------------------------------------------------------------------
 # Installer stages
 # -----------------------------------------------------------------------------
-preflight() {
-    step "Pre-flight checks"
-
-    # Only the fresh-install path prompts (for the display name). `kox update`
-    # sets KOX_ASSUME_DEFAULTS=1 and must work from a non-interactive context.
-    if [[ "${KOX_ASSUME_DEFAULTS:-0}" != "1" ]]; then
-        [[ -t 0 ]] || die "This installer is interactive. Run it directly from a terminal."
-    fi
-    [[ "${EUID:-$(id -u)}" -ne 0 ]] || die "Do not run this installer as root. Run it as your normal user; it will ask for sudo when needed."
-    [[ -n "$TARGET_HOME" && -d "$TARGET_HOME" ]] || die "Could not determine the home directory for $TARGET_USER."
-    ok "Running as non-root user: $TARGET_USER"
-
-    command -v sudo >/dev/null 2>&1 || die "sudo is required but was not found."
-    command -v pacman >/dev/null 2>&1 || die "pacman is required but was not found."
-
-    [[ -n "$INIT_SYSTEM" ]] || die "Platform detection did not run."
-    ok "$PLATFORM_LABEL detected"
-
+validate_repo_completeness() {
     [[ -d "$REPO_DIR/.config" ]] || die "Repository is incomplete: missing $REPO_DIR/.config"
     [[ -d "$REPO_DIR/.local" ]] || die "Repository is incomplete: missing $REPO_DIR/.local"
     [[ -d "$REPO_DIR/.local/bin" ]] || die "Repository is incomplete: missing $REPO_DIR/.local/bin"
@@ -609,6 +593,31 @@ preflight() {
     fi
 
     ok "K.OX repository found at $REPO_DIR"
+}
+
+refuse_root() {
+    [[ "${EUID:-$(id -u)}" -ne 0 ]] || die "Do not run this installer as root. Run it as your normal user; it will ask for sudo when needed."
+}
+
+preflight() {
+    step "Pre-flight checks"
+
+    # Only the fresh-install path prompts (for the display name). `kox update`
+    # sets KOX_ASSUME_DEFAULTS=1 and must work from a non-interactive context.
+    if [[ "${KOX_ASSUME_DEFAULTS:-0}" != "1" ]]; then
+        [[ -t 0 ]] || die "This installer is interactive. Run it directly from a terminal."
+    fi
+    refuse_root
+    [[ -n "$TARGET_HOME" && -d "$TARGET_HOME" ]] || die "Could not determine the home directory for $TARGET_USER."
+    ok "Running as non-root user: $TARGET_USER"
+
+    command -v sudo >/dev/null 2>&1 || die "sudo is required but was not found."
+    command -v pacman >/dev/null 2>&1 || die "pacman is required but was not found."
+
+    [[ -n "$INIT_SYSTEM" ]] || die "Platform detection did not run."
+    ok "$PLATFORM_LABEL detected"
+
+    validate_repo_completeness
 
     info "Requesting sudo privileges ..."
     if ! sudo -v; then
@@ -1749,8 +1758,172 @@ print_final() {
     printf '\n  %s%sK.OX is ready.%s\n\n' "$GREEN" "$BOLD" "$RESET"
 }
 
+# -----------------------------------------------------------------------------
+# Dry-run walker (v2 Phase 6a, D11) — SEPARATE from deploy_tree above.
+# The rename loop in deploy_tree is never touched by dry-run: this walker
+# only READS the source trees and destination paths and prints the planned
+# action per destination (create/overwrite/skip). It writes nothing: no
+# files, no directories, no manifest, no backups, no logs. Offline by
+# construction — sudo auth, the internet check, package installation, and
+# service setup are reported as deferred, never attempted. Refusals that
+# DO apply (interactive gate, root refusal, target-home, platform, repo
+# completeness) share the exact functions/strings of the real preflight.
+# Output lines are `<action>\t<path-relative-to-TARGET_HOME>` in a fixed
+# tree order (deploy_tree call sites in main(): .config, .local, themes,
+# bar-styles — plus wallpapers with their create/skip semantics).
+# -----------------------------------------------------------------------------
+dryrun_tree_lines() { # $1=src $2=dest-rel $3=tree|wallpaper
+    local src="$1" destrel="$2" mode="$3"
+    [[ -d "$src" ]] || return 0
+    local entry rel dest
+    while IFS= read -r -d '' entry; do
+        rel="${entry#"$src"/}"
+        dest="$TARGET_HOME/$destrel/$rel"
+        if [[ "$mode" == "wallpaper" ]]; then
+            # deploy_wallpapers semantics: present+non-empty -> skip.
+            if [[ -s "$dest" ]]; then
+                printf 'skip\t%s/%s\n' "$destrel" "$rel"
+            else
+                printf 'create\t%s/%s\n' "$destrel" "$rel"
+            fi
+        elif [[ -e "$dest" || -L "$dest" ]]; then
+            # deploy_tree replaces unconditionally (mv -fT per entry).
+            printf 'overwrite\t%s/%s\n' "$destrel" "$rel"
+        else
+            printf 'create\t%s/%s\n' "$destrel" "$rel"
+        fi
+    done < <(find "$src" -mindepth 1 \( -type f -o -type l \) -print0 | LC_ALL=C sort -z)
+}
+
+dryrun_plan_lines() {
+    dryrun_tree_lines "$REPO_DIR/.config" ".config" tree
+    dryrun_tree_lines "$REPO_DIR/.local" ".local" tree
+    dryrun_tree_lines "$REPO_DIR/themes" ".local/share/kox/themes" tree
+    dryrun_tree_lines "$REPO_DIR/bar-styles" ".local/share/kox/bar-styles" tree
+    dryrun_tree_lines "$REPO_DIR/wallpapers" "Pictures/Wallpapers" wallpaper
+}
+
+dry_run_main() { # $@ = original args (scans for --porcelain)
+    local porcelain=0 arg plan
+    for arg in "$@"; do [[ "$arg" == "--porcelain" ]] && porcelain=1; done
+
+    # Same gates as preflight, in the same order, minus the network/sudo
+    # stages (deferred below). Porcelain mode keeps stdout pure plan lines.
+    if (( porcelain )); then
+        {
+            if [[ "${KOX_ASSUME_DEFAULTS:-0}" != "1" ]]; then
+                [[ -t 0 ]] || die "This installer is interactive. Run it directly from a terminal."
+            fi
+            refuse_root
+            [[ -n "$TARGET_HOME" && -d "$TARGET_HOME" ]] || die "Could not determine the home directory for $TARGET_USER."
+            [[ -n "$INIT_SYSTEM" ]] || die "Platform detection did not run."
+            validate_repo_completeness
+        } >/dev/null
+        printf '%s\n' "$(dryrun_plan_lines)"
+        return 0
+    fi
+
+    step "Dry-run plan (read-only; nothing will be written)"
+    if [[ "${KOX_ASSUME_DEFAULTS:-0}" != "1" ]]; then
+        [[ -t 0 ]] || die "This installer is interactive. Run it directly from a terminal."
+    fi
+    refuse_root
+    [[ -n "$TARGET_HOME" && -d "$TARGET_HOME" ]] || die "Could not determine the home directory for $TARGET_USER."
+    ok "Running as non-root user: $TARGET_USER"
+    [[ -n "$INIT_SYSTEM" ]] || die "Platform detection did not run."
+    ok "$PLATFORM_LABEL detected"
+    validate_repo_completeness
+    info "Deferred in dry-run (offline; never attempted): sudo authentication, internet check, package installation, service setup, system files, manifest writing."
+    plan="$(dryrun_plan_lines)"
+    info "Planned actions:"
+    [[ -n "$plan" ]] && printf '%s\n' "$plan"
+    local n_create n_overwrite n_skip
+    n_create="$(printf '%s\n' "$plan" | grep -c '^create'$'\t' || true)"
+    n_overwrite="$(printf '%s\n' "$plan" | grep -c '^overwrite'$'\t' || true)"
+    n_skip="$(printf '%s\n' "$plan" | grep -c '^skip'$'\t' || true)"
+    printf 'Plan summary: %s create, %s overwrite, %s skip\n' "$n_create" "$n_overwrite" "$n_skip"
+    ok "Dry-run complete: no files, directories, manifest, or state were written."
+    return 0
+}
+
+# -----------------------------------------------------------------------------
+# Deploy manifest (v2 Phase 6a; contract C9 as aligned: canonical key is
+# bind_count=). Written ONLY by a real deploy, atomically (temp+rename in
+# the manifest directory). bind_count is derived at deploy time — after
+# the deployed config is in place and Hyprland reloaded where running —
+# from the deployed configuration's runtime bind list when a session is
+# reachable; with no session at deploy time it stays UNVERIFIED (the
+# binds health row then WARNs, never FAILs, per C9). Doctor/check and
+# dry-run never write this file.
+# -----------------------------------------------------------------------------
+write_deploy_manifest() {
+    local state_dir="$TARGET_HOME/.local/state/kox"
+    local dest="$state_dir/manifest"
+    mkdir -p -- "$state_dir" || { warn "Could not create $state_dir for the deploy manifest."; return 0; }
+
+    local binds="UNVERIFIED"
+    if command -v hyprctl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1; then
+        local binds_out binds_n
+        binds_out="$(hyprctl binds -j 2>/dev/null || true)"
+        if [[ -n "$binds_out" ]]; then
+            binds_n="$(printf '%s' "$binds_out" | jq length 2>/dev/null || true)"
+            [[ "$binds_n" =~ ^[0-9]+$ ]] && binds="$binds_n"
+        fi
+    fi
+
+    local deployed_head branch
+    deployed_head="$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || printf 'unknown')"
+    branch="$(git -C "$REPO_DIR" symbolic-ref --short -q HEAD 2>/dev/null || printf 'detached')"
+
+    local tmp
+    tmp="$(mktemp "$state_dir/.manifest.XXXXXX")" || { warn "Could not write deploy manifest temp file."; return 0; }
+    if {
+        printf 'bind_count=%s\n' "$binds"
+        printf 'deployed_head=%s\n' "$deployed_head"
+        printf 'branch=%s\n' "$branch"
+        printf 'deployed_at=%s\n' "$(date +%s)"
+    } > "$tmp"; then
+        chmod 644 "$tmp" 2>/dev/null || true
+        mv -f -- "$tmp" "$dest" || { rm -f -- "$tmp"; warn "Could not install deploy manifest."; return 0; }
+        ok "Deploy manifest written (bind_count=$binds)."
+    else
+        rm -f -- "$tmp"
+        warn "Could not write deploy manifest."
+    fi
+    return 0
+}
+
+# -----------------------------------------------------------------------------
+# Post-install report (v2 Phase 6a): splits live-verifiable checks from
+# reboot-required ones and DELEGATES to tests/check.sh installer (X2 —
+# no health row is reimplemented here). Report-only: the runner's exit
+# code is printed, never adopted as the installer's verdict.
+# -----------------------------------------------------------------------------
+print_post_install_report() {
+    step "Post-install report"
+    info "Live-verifiable now (delegated to tests/check.sh installer):"
+    if [[ -r "$REPO_DIR/tests/check.sh" ]]; then
+        local report_out report_rc=0
+        report_out="$(bash "$REPO_DIR/tests/check.sh" installer 2>&1)" || report_rc=$?
+        printf '%s\n' "$report_out" | sed 's/^/  /'
+        info "tests/check.sh installer exit=$report_rc (report-only; installer verdict unchanged)"
+    else
+        info "tests/check.sh not present in this repo; live verification deferred."
+    fi
+    info "Reboot-required: boot-time service enablement and any per-machine boot assets apply at next boot (see check output above)."
+}
+
 main() {
+    local _arg
+    for _arg in "$@"; do [[ "$_arg" == "--dry-run" ]] && DRY_RUN=1; done
     detect_platform
+    if (( DRY_RUN )); then
+        local _porc=0
+        for _arg in "$@"; do [[ "$_arg" == "--porcelain" ]] && _porc=1; done
+        (( _porc )) || print_banner
+        dry_run_main "$@"
+        return $?
+    fi
     print_banner
     preflight
     start_sudo_keepalive
@@ -1771,6 +1944,8 @@ main() {
     install_system_files
     verify_critical_services
     verify_deploy
+    write_deploy_manifest
+    print_post_install_report
     print_final
 }
 

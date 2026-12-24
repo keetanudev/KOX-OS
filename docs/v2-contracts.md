@@ -217,21 +217,27 @@ lines (one per line, no quoting), **written by deploy (`install.sh`), never
 by doctor** (D5). Minimum keys:
 
 ```
-binds=<non-negative integer>|unknown
+bind_count=<non-negative integer>|UNVERIFIED
 deployed_head=<full git sha>
 branch=<main|arch-port>
 deployed_at=<epoch seconds>
 ```
 
-Derivation: `binds` = `hyprctl binds -j | jq length` **at deploy time when
-a session is present**; `unknown` when no session runs (fresh install —
-the `reload_hyprland_if_running` case). The checker (Phase 2):
+Canonical key is **`bind_count=`** (aligned in Phase 6a; the legacy
+C9 spelling `binds=` is still accepted by the checker as a fallback).
+Derivation: `bind_count` = `hyprctl binds -j | jq length` **at deploy
+time** — from the deployed configuration's runtime binds when a
+session is reachable after deploy; `UNVERIFIED` when no session
+exists at deploy time (fresh install — the
+`reload_hyprland_if_running` case). Only deploy writes the manifest;
+doctor/check and installer dry-run never write it. The checker (Phase 2):
 
-- `binds=0` (or a live count of 0) → **FAIL** (exit 3). The `> 0` floor is
+- `bind_count=0` (or a live count of 0) → **FAIL** (exit 3). The `> 0` floor is
   the rescue-bind contract (ground truth §3).
 - Live count ≠ manifest count (both integers) → **WARN** (exit stays 0).
-- `binds=unknown` → count check **SKIP-with-reason**, never WARN, never
-  PASS-by-default.
+- `bind_count=UNVERIFIED` (or legacy `binds=unknown`) → count check
+  **SKIP-with-reason** in contract terms; the Phase 2 runner surfaces
+  it as WARN (exit stays 0), never as FAIL or PASS-by-default.
 - Missing manifest file entirely → SKIP-with-reason `no manifest (pre-v2
   deploy)`; v2 deploys always write one. **Never hardcode a baseline
   count** anywhere (D5); the historical 118 appears in docs only as a

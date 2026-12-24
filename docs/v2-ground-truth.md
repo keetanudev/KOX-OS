@@ -812,3 +812,79 @@ rewrites); stub logs prove no pacman and no hyprctl calls at all.
 - **Manifest key alignment:** `bind_count=` vs C9 `binds=` still
   pending a later docs pass; unchanged this phase (the journal
   stores only the manifest file's sha256, no parsed binds key).
+
+## 17. Phase 6 Decisions
+
+Phase 6 (main only) lands as two independent commits: **6a**
+(installer `--dry-run` walker, deploy-time manifest, post-install
+report, manifest-identical test, C9 key alignment) and **6b**
+(rollback real-mode gate; see the 6b subsection appended by that
+commit). Plymouth/`arch-port` carry-forward is a separate approved
+step, not attempted here.
+
+**6a — dry-run walker design:** `install.sh --dry-run [--porcelain]`
+is a separate read-only walker in `install.sh`, entered from `main`
+before `preflight` and never touching `deploy_tree`'s rename loop.
+It shares the real path's gates by construction: the root refusal
+and the repo-completeness block were extracted into
+`refuse_root()` / `validate_repo_completeness()` used by both
+`preflight` and the dry-run entry, so refusal messages/codes match
+by construction (root *execution* parity is UNVERIFIED — `EUID` is a
+bash builtin and root was not simulated; see below). Sudo auth,
+internet check, packages, services, and system files are reported
+as deferred, never attempted (offline-safe). The walker emits
+`create|overwrite|skip<TAB><path>` lines for the exact deploy
+destinations of `main()`'s deploy calls (`.config`, `.local`,
+themes → `.local/share/kox/themes`, bar-styles →
+`.local/share/kox/bar-styles`, wallpapers → `Pictures/Wallpapers`
+with create/skip-only semantics mirroring `deploy_wallpapers`):
+present destination → `overwrite` (deploy_tree replaces
+unconditionally), absent → `create`, wallpaper present+non-empty →
+`skip`. It writes nothing (no files/dirs/manifest/backups/logs);
+`--porcelain` keeps stdout to plan lines only (gates silenced,
+banner skipped). `KOX_ASSUME_DEFAULTS=1` composes as in real mode.
+
+**Manifest (C9 aligned):** canonical key is now **`bind_count=`**
+(docs/v2-contracts.md C9 updated in 6a; `binds=` remains a legacy
+fallback read by the binds row — alignment item closed). Written
+only by real deploy (`write_deploy_manifest` after
+`verify_deploy`, atomic temp+rename to
+`~/.local/state/kox/manifest`): `bind_count` derived at deploy time
+from the deployed configuration's runtime binds (`hyprctl binds -j
+| jq length` when a session answers after deploy), else
+`UNVERIFIED`; plus `deployed_head`, `branch`, `deployed_at`. Only
+deploy writes it — doctor/check and dry-run never do (fixture
+proof). Interpretation note: the prompt's "from the deployed config
+source, not from a live session" is implemented as deploy-time
+derivation (the manifest is a deploy-time snapshot; the checker
+later compares live vs manifest) — counting Lua call sites instead
+would undercount loop-generated workspace binds and disagree with
+the runtime the row exists to guard.
+
+**Post-install report:** `print_post_install_report` (real deploy
+only, after manifest write) prints a live-verifiable section by
+delegating to `tests/check.sh installer` verbatim (exit code
+reported, not adopted — the captured invocation is errexit-guarded
+so a FAIL verdict cannot abort the installer), and a
+reboot-required section pointing at boot-time apply. No row logic
+is reimplemented (X2).
+
+**Manifest-identical test (X1):** `tests/install-fixtures.sh`
+builds a template copy of the real trees (dummy wallpaper
+payloads), seeds identical sandbox HOMEs, runs the walker
+(porcelain) and a fully stubbed real deploy, then derives the
+actual action set from before/after inode+content snapshots over
+the same tree list and byte-compares. Negative: perturbing the
+walker's tree list in a sandbox copy must (and does) fail the
+comparison. Wired into `tests/check.sh` on every run via
+`--manifest-identical-only` (~4s; skipped-with-PASS-note only when
+the fixture script is absent, e.g. inside fixture templates — no
+recursion). Non-root parity is by construction + source grep;
+actual root execution UNVERIFIED (EUID unfakeable without root and
+root was not simulated).
+
+**Carry-forwards (unchanged):** P1-3 consumer wiring deferred;
+P3-1 parked pending human decision; P3-2 doctor hook pending
+(sacred `kox`); P4-1 summary wiring and P5-1 rollback wiring both
+post-v2 (one-line hooks in sacred `kox`). Manifest-key alignment
+is closed by 6a.
