@@ -974,10 +974,15 @@ and the fixtures now lock the generic-loop/dynamic-load fallbacks).
 
 1. `sudo ./install.sh --dry-run` must refuse (root rule, mirrored
    by construction via shared `refuse_root`) and write nothing —
-   safe because dry-run is zero-write. Recorded expectation is
-   exit 2 and write-nothing; note the installer's existing `die()`
-   exits **1** for this refusal today, so the drill must reconcile
-   exit-code expectation vs die() contract before asserting 2.
+   safe because dry-run is zero-write. **Resolved in Phase 8:** the
+   expectation of exit 2 was wrong — the installer's `die()` is
+   hardcoded `exit 1` (`install.sh:43`), and both the real preflight
+   and the dry-run gate call that same `die()` via `refuse_root`, so
+   the actual refusal code is **1** in both paths (verified by
+   inspection). Live root execution is UNVERIFIED: `sudo -n true`
+   in the agent sandbox returns “sudo: a password is required”, so
+   no non-interactive root run was possible; the human drill should
+   assert exit **1** + zero writes, not 2.
 2. Live picker browse (P3-3): preview legs fire on navigation,
    Esc byte-reverts, Enter commits — human-observed only.
 3. Real-mode rollback drill: gated by 6b; execute only after the
