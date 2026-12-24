@@ -34,7 +34,28 @@
 # If ffmpeg is missing, cards degrade to the raw wallpaper / an empty card
 # (the QML still draws the accent rim, so a row is NEVER dropped or blank).
 #
-# Usage: kox-theme [--restore | <theme-name>]
+# Live preview (v2 Phase 3, contracts C7/O-2/O-3/O-7): while the
+# coverflow picker browses, selection changes fire a debounced
+# `kox-theme --preview <name>` (QML hook, KOX_CF_PREVIEW_CMD) applying
+# only the preview tier: legs 1 (Waybar), 2 (Fuzzel), 3 (Mako),
+# 4-live (kitty set-colors only, no managed block), 6 (border) +
+# panel-daemon SIGHUP. Wallpaper (5) and GTK (7) are commit-only;
+# preview writes no picker state files and sends no notification.
+# Ordering is write-ahead (C7): marker (~/.local/state/kox/preview.json)
+# first, snapshot ($XDG_RUNTIME_DIR/kox/preview/) second, mutate third;
+# revert/commit clears the marker LAST. The picker holds
+# $XDG_RUNTIME_DIR/kox/picker.lock (flock -n, exit 2 on contention)
+# for the whole window. Esc/cancel reverts from snapshot; Enter
+# commits via the untouched v1 apply_spec then discards the session;
+# a dead picker pid is orphan-recovered at the next invocation
+# (snapshot revert, or committed re-render when the snapshot is gone).
+# apply_spec below is intentionally NOT refactored: the commit path
+# must stay byte-identical to v1; preview mirrors its legs instead.
+#
+# Usage: kox-theme [--restore | <theme-name> | --preview <name> |
+#                   --preview-begin | --revert-preview]
+#   The --preview* modes are preview-session plumbing (coverflow hook,
+#   picker lifecycle, sandbox drills), not user commands.
 set -u
 
 # --restore re-applies the saved theme after a dotfile deploy. It must not
@@ -286,42 +307,303 @@ apply_spec() { # $1 = spec line
   fi
 }
 
+# --- live preview session (v2 Phase 3; contracts C7, ownership O-2/O-3/O-7)
+# Write-ahead ordering is strict: marker first, snapshot second, mutate
+# third; marker is cleared LAST on revert/commit (C7).
+PREVIEW_STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/kox"
+PREVIEW_MARKER="$PREVIEW_STATE_DIR/preview.json"
+PREVIEW_RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+PREVIEW_SNAP_DIR="$PREVIEW_RUNTIME/kox/preview"
+PICKER_LOCK="$PREVIEW_RUNTIME/kox/picker.lock"
+# Files a preview can touch (kitty.conf included for completeness; the
+# preview tier never writes it — kitty revert re-fires set-colors).
+PREVIEW_TOUCHED=(
+  ".config/kox/pickers/theme"
+  ".config/kox/pickers/accent"
+  ".config/kox/pickers/theme-border"
+  ".config/waybar/theme-accent.css"
+  ".config/fuzzel/fuzzel.ini"
+  ".config/mako/config"
+  ".config/kitty/kitty.conf"
+)
+
+marker_field() { # marker_field <key> -> string value or empty
+  [[ -r "$PREVIEW_MARKER" ]] || return 0
+  sed -n "s/.*\"$1\": *\"\([^\"]*\)\".*/\1/p" "$PREVIEW_MARKER" 2>/dev/null | head -n 1
+}
+
+marker_num_field() { # marker_num_field <key> -> integer value or empty
+  [[ -r "$PREVIEW_MARKER" ]] || return 0
+  sed -n "s/.*\"$1\": *\([0-9][0-9]*\).*/\1/p" "$PREVIEW_MARKER" 2>/dev/null | head -n 1
+}
+
+preview_marker_write() { # $1=candidate name $2=candidate hash (either may be "")
+  mkdir -p "$PREVIEW_STATE_DIR" || return 1
+  local committed pid started
+  committed="$(marker_field committed_theme)"
+  pid="$(marker_num_field picker_pid)"
+  started="$(marker_num_field started_epoch_s)"
+  if [[ -z "$committed" ]]; then
+    committed="$(cat "$STATE" 2>/dev/null || true)"
+    [[ -n "$committed" ]] || committed="$(cat "$ACCENT_STATE" 2>/dev/null || true)"
+    [[ -n "$committed" ]] || committed="none"
+  fi
+  [[ "$pid" =~ ^[0-9]+$ ]] || pid="$$"
+  [[ "$started" =~ ^[0-9]+$ ]] || started="$(date +%s)"
+  local touched_json="" rel first=1
+  for rel in "${PREVIEW_TOUCHED[@]}"; do
+    [[ $first -eq 1 ]] && first=0 || touched_json+=", "
+    touched_json+="\"$rel\""
+  done
+  local tmp
+  tmp="$(mktemp "$PREVIEW_STATE_DIR/.preview.XXXXXX")" || return 1
+  {
+    printf '{\n'
+    printf '  "committed_theme": "%s",\n' "$committed"
+    printf '  "candidate_theme": "%s",\n' "$1"
+    printf '  "candidate_hash": "%s",\n' "$2"
+    printf '  "picker_pid": %s,\n' "$pid"
+    printf '  "started_epoch_s": %s,\n' "$started"
+    printf '  "touched": [%s]\n' "$touched_json"
+    printf '}\n'
+  } > "$tmp" && mv -f "$tmp" "$PREVIEW_MARKER"
+}
+
+preview_snapshot_capture() {
+  rm -rf "$PREVIEW_SNAP_DIR"
+  mkdir -p "$PREVIEW_SNAP_DIR" || return 1
+  : > "$PREVIEW_SNAP_DIR/.present" || return 1
+  local rel
+  for rel in "${PREVIEW_TOUCHED[@]}"; do
+    if [[ -f "$HOME/$rel" ]]; then
+      mkdir -p "$(dirname "$PREVIEW_SNAP_DIR/$rel")" || return 1
+      cp -p -- "$HOME/$rel" "$PREVIEW_SNAP_DIR/$rel" || return 1
+      printf '%s\n' "$rel" >> "$PREVIEW_SNAP_DIR/.present"
+    fi
+  done
+}
+
+preview_begin() { # write-ahead: marker FIRST, snapshot SECOND (C7)
+  mkdir -p "$PREVIEW_STATE_DIR" "$(dirname "$PREVIEW_SNAP_DIR")" || return 1
+  preview_marker_write "" "" || return 1
+  preview_snapshot_capture || return 1
+}
+
+preview_refire_signals() { # re-fire live signals from restored values
+  local accent="" border=""
+  if [[ -r "$ACCENT_CSS" ]]; then
+    accent="$(sed -nE 's/^[[:space:]]*@define-color[[:space:]]+accent_color[[:space:]]+(#[0-9a-fA-F]{6});.*/\1/p' "$ACCENT_CSS" 2>/dev/null | head -n 1)"
+  fi
+  [[ "$accent" =~ ^#[0-9a-fA-F]{6}$ ]] && pkill -USR2 -x waybar 2>/dev/null || true
+  if [[ -f "$HOME/.config/mako/config" ]]; then
+    if command -v makoctl >/dev/null 2>&1; then
+      makoctl reload >/dev/null 2>&1 || true
+    elif pgrep -x mako >/dev/null 2>&1; then
+      pkill -USR1 -x mako 2>/dev/null || true
+    fi
+  fi
+  if [[ "$accent" =~ ^#[0-9a-fA-F]{6}$ ]] && pgrep -x kitty >/dev/null 2>&1; then
+    local tmp
+    tmp="$(mktemp /tmp/kox-kitty-colors.XXXXXX)" && {
+      printf 'cursor %s\nurl_color %s\nactive_border_color %s\n' "$accent" "$accent" "$accent" > "$tmp"
+      kitty @ --to "$KITTY_SOCKET" set-colors --all "$tmp" >/dev/null 2>&1 || true
+      rm -f "$tmp"
+    }
+  fi
+  if [[ -r "$STATE_DIR/theme-border" ]]; then
+    border="$(head -n 1 "$STATE_DIR/theme-border" 2>/dev/null | tr -d ' \r')"
+    if [[ "$border" =~ ^[0-9a-fA-F]{8}$ ]] && command -v hyprctl >/dev/null 2>&1; then
+      hyprctl eval "hl.config({ general = { col = { active_border = 'rgba($border)' } } })" >/dev/null 2>&1 || true
+    fi
+  fi
+  pkill -HUP -f 'kox-panel --daemon' 2>/dev/null || true
+}
+
+preview_revert() { # restore snapshot bytes, re-fire signals, marker LAST
+  [[ -f "$PREVIEW_MARKER" || -d "$PREVIEW_SNAP_DIR" ]] || return 0
+  if [[ -d "$PREVIEW_SNAP_DIR" && ! -f "$PREVIEW_SNAP_DIR/.present" ]]; then
+    # Corrupt/partial snapshot: never delete files on guesswork —
+    # re-render the committed theme instead (C7 reboot path).
+    local prev_restore="$RESTORE_MODE"
+    RESTORE_MODE=1
+    restore_committed
+    RESTORE_MODE="$prev_restore"
+    rm -rf "$PREVIEW_SNAP_DIR"
+    rm -f "$PREVIEW_MARKER"
+    return 0
+  fi
+  local rel
+  for rel in "${PREVIEW_TOUCHED[@]}"; do
+    if [[ -f "$PREVIEW_SNAP_DIR/.present" ]] && grep -Fxq "$rel" "$PREVIEW_SNAP_DIR/.present"; then
+      mkdir -p "$(dirname "$HOME/$rel")"
+      cp -p -- "$PREVIEW_SNAP_DIR/$rel" "$HOME/$rel" 2>/dev/null || true
+    else
+      rm -f -- "$HOME/$rel"
+    fi
+  done
+  preview_refire_signals
+  rm -rf "$PREVIEW_SNAP_DIR"
+  rm -f "$PREVIEW_MARKER"
+}
+
+preview_clear_commit() { # discard session after a successful commit
+  rm -rf "$PREVIEW_SNAP_DIR"
+  rm -f "$PREVIEW_MARKER"
+}
+
+restore_committed() { # --restore body, factored for orphan re-render (C7)
+  local saved saved_accent palette_dir
+  saved="$(cat "$STATE" 2>/dev/null || true)"
+  if [[ -n "$saved" ]]; then
+    for spec in "${THEMES[@]}"; do
+      if [[ "$(spec_field "$spec" 1)" == "$saved" ]]; then
+        apply_spec "$spec"
+        return 0
+      fi
+    done
+    return 0
+  fi
+  saved_accent="$(cat "$ACCENT_STATE" 2>/dev/null || true)"
+  if [[ -n "$saved_accent" ]]; then
+    for palette_dir in "$HOME/.local/share/kox/themes" \
+                       "${KOX_REPO:-$HOME/KOX-OS}/themes" "$HOME/KOX-OS/themes"; do
+      if [[ -r "$palette_dir/$saved_accent.css" ]]; then
+        cp -- "$palette_dir/$saved_accent.css" "$ACCENT_CSS"
+        pkill -USR2 -x waybar 2>/dev/null || true
+        return 0
+      fi
+    done
+  fi
+  return 0
+}
+
+preview_orphan_recover() { # dead picker pid: revert or re-render (C7/D4)
+  [[ -f "$PREVIEW_MARKER" ]] || return 0
+  local pid
+  pid="$(marker_num_field picker_pid)"
+  if [[ "$pid" =~ ^[0-9]+$ ]] && (( pid > 0 )) && kill -0 "$pid" 2>/dev/null; then
+    return 0 # live picker session; flock/preview calls own it
+  fi
+  if [[ -d "$PREVIEW_SNAP_DIR" ]]; then
+    preview_revert
+  else
+    # Snapshot gone (reboot cleared the runtime dir): re-render the
+    # COMMITTED theme (no wallpaper — restore semantics), marker last.
+    local prev_restore="$RESTORE_MODE"
+    RESTORE_MODE=1
+    restore_committed
+    RESTORE_MODE="$prev_restore"
+    rm -rf "$PREVIEW_SNAP_DIR"
+    rm -f "$PREVIEW_MARKER"
+  fi
+  return 0
+}
+
+picker_lock_acquire() { # flock -n for the whole preview window (O-7)
+  mkdir -p "$(dirname "$PICKER_LOCK")" || return 1
+  exec 9>"$PICKER_LOCK"
+  flock -n 9
+}
+
+apply_preview_spec() { # $1 = spec line — preview tier only (see header)
+  # Mirrors apply_spec legs 1/2/3/6 exactly (same writes/signals), leg
+  # 4 live-only (no managed block), legs 5/7 skipped, panel SIGHUP
+  # added. No step counting, no notify, no state files.
+  local name gtk border accent wall scheme
+  name="$(spec_field "$1" 1)"; gtk="$(spec_field "$1" 2)"
+  border="$(spec_field "$1" 3)"; accent="$(spec_field "$1" 4)"
+  wall="$(spec_field "$1" 5)"; scheme="$(spec_field "$1" 6)"
+
+  # 1. Waybar accent + reload (candidate lives only until revert).
+  printf '@define-color accent_color %s;\n' "$accent" > "$ACCENT_CSS" || true
+  pkill -USR2 -x waybar 2>/dev/null || true
+
+  # 2. Fuzzel colors (applies at next fuzzel launch; reverted on Esc).
+  local acc="${accent#\#}"
+  if [[ -f "$HOME/.config/fuzzel/fuzzel.ini" ]]; then
+    sed -i -E \
+      -e "s/^prompt[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/prompt=${acc}ff/" \
+      -e "s/^match[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/match=${acc}ff/" \
+      -e "s/^selection[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/selection=${acc}d9/" \
+      "$HOME/.config/fuzzel/fuzzel.ini" || true
+  fi
+
+  # 3. Mako border + reload (SIGUSR1 fallback), as in apply_spec.
+  if [[ -f "$HOME/.config/mako/config" ]]; then
+    if sed -i -E "s|^border-color=.*|border-color=$accent|" "$HOME/.config/mako/config"; then
+      if command -v makoctl >/dev/null 2>&1; then
+        makoctl reload >/dev/null 2>&1 || true
+      elif pgrep -x mako >/dev/null 2>&1; then
+        pkill -USR1 -x mako 2>/dev/null || true
+      fi
+    fi
+  fi
+
+  # 4-live. Kitty: live set-colors only; the managed block is written
+  # at commit/revert only (preview must not churn kitty.conf).
+  if pgrep -x kitty >/dev/null 2>&1; then
+    local tmp
+    tmp="$(mktemp /tmp/kox-kitty-colors.XXXXXX)" && {
+      printf 'cursor %s\nurl_color %s\nactive_border_color %s\n' "$accent" "$accent" "$accent" > "$tmp"
+      kitty @ --to "$KITTY_SOCKET" set-colors --all "$tmp" >/dev/null 2>&1 || true
+      rm -f "$tmp"
+    }
+  fi
+
+  # 5. Wallpaper: skipped in preview (commit tier, D3).
+
+  # 6. Hyprland border: persist + live eval, as in apply_spec.
+  printf '%s\n' "$border" > "$STATE_DIR/theme-border" || true
+  command -v hyprctl >/dev/null 2>&1 \
+    && hyprctl eval "hl.config({ general = { col = { active_border = 'rgba($border)' } } })" \
+       >/dev/null 2>&1 || true
+
+  # 7. GTK: skipped in preview (commit tier, D3).
+
+  # Panel: daemon re-reads theme-accent.css on SIGHUP (preview leg).
+  pkill -HUP -f 'kox-panel --daemon' 2>/dev/null || true
+  return 0
+}
+
+if [[ "${1:-}" == "--preview" ]]; then
+  # Coverflow hook + sandbox drills. Deliberately does NOT flock (the
+  # picker holder owns the lock) and never orphan-recovers mid-session.
+  for spec in "${THEMES[@]}"; do
+    if [[ "$(spec_field "$spec" 1)" == "${2:-}" ]]; then
+      [[ -f "$PREVIEW_MARKER" && -d "$PREVIEW_SNAP_DIR" ]] || preview_begin || exit 1
+      cand_hash="$(printf '%s' "$spec" | sha256sum | cut -d' ' -f1)"
+      preview_marker_write "${2:-}" "$cand_hash" || true
+      apply_preview_spec "$spec"
+      exit 0
+    fi
+  done
+  exit 1
+fi
+
+if [[ "${1:-}" == "--preview-begin" ]]; then
+  preview_begin
+  exit $?
+fi
+
+if [[ "${1:-}" == "--revert-preview" ]]; then
+  preview_revert
+  exit $?
+fi
+
 if [[ "${1:-}" == "--restore" ]]; then
   # Re-apply the saved choice after a dotfile deploy. Every consumer reads
   # a file, but the installer overwrites those files with the shipped
-  # defaults, so restoring has to write the saved choice back.
+  # defaults, so restoring has to write the saved choice back. A stale
+  # preview session is recovered first (C7): snapshot revert when the
+  # snapshot survives, committed re-render when it does not.
   RESTORE_MODE=1
-  SAVED="$(cat "$STATE" 2>/dev/null || true)"
-  if [[ -n "$SAVED" ]]; then
-    for spec in "${THEMES[@]}"; do
-      if [[ "$(spec_field "$spec" 1)" == "$SAVED" ]]; then
-        apply_spec "$spec"
-        exit 0
-      fi
-    done
-    # Unknown/removed theme: leave the deployed defaults alone.
-    exit 0
-  fi
-
-  # Direct accent selections (`kox theme blue`) have no coverflow card;
-  # `kox` persists the palette name instead of a theme-table entry.
-  SAVED_ACCENT="$(cat "$ACCENT_STATE" 2>/dev/null || true)"
-  if [[ -n "$SAVED_ACCENT" ]]; then
-    # Prefer the stable installer-staged palettes; keep the repository
-    # paths as fallbacks for an install that has not run yet.
-    for palette_dir in "$HOME/.local/share/kox/themes" \
-                       "${KOX_REPO:-$HOME/KOX-OS}/themes" "$HOME/KOX-OS/themes"; do
-      if [[ -r "$palette_dir/$SAVED_ACCENT.css" ]]; then
-        cp -- "$palette_dir/$SAVED_ACCENT.css" "$ACCENT_CSS"
-        pkill -USR2 -x waybar 2>/dev/null || true
-        exit 0
-      fi
-    done
-  fi
+  preview_orphan_recover
+  restore_committed
   exit 0
 fi
 
 if [[ $# -ge 1 ]]; then
+  preview_orphan_recover
   for spec in "${THEMES[@]}"; do
     if [[ "$(spec_field "$spec" 1)" == "$1" ]]; then
       apply_spec "$spec"
@@ -331,6 +613,16 @@ if [[ $# -ge 1 ]]; then
   notify "Unknown theme: $1"
   exit 1
 fi
+
+# Picker flock (O-7): one picker at a time for the whole preview
+# window, kernel-released on holder death. Contention refuses (exit 2)
+# before any card work or session mutation. A stale session whose
+# holder died is orphan-recovered next (C7), then the cards build.
+if ! picker_lock_acquire; then
+  notify "Another theme picker is already open"
+  exit 2
+fi
+preview_orphan_recover
 
 CURRENT="$(cat "$STATE" 2>/dev/null || echo cachy-dark)"
 
@@ -355,17 +647,25 @@ if command -v quickshell >/dev/null 2>&1; then
     printf '%s\t%s\t%s\t%s\n' "${NAMES[$i]}" "${IMAGES[$i]}" "${BUCKETS[$i]}" "${ACCENTS[$i]}"
   done |
     python3 -c 'import sys,json; print(json.dumps([{"label":l,"image":p,"bucket":b,"accent":a} for l,p,b,a in (ln.rstrip("\n").split("\t") for ln in sys.stdin)]))')"
-  if IDX="$("$COVERFLOW" 'Theme' "$INIT" "$JSON")"; then
-    [[ "$IDX" =~ ^[0-9]+$ ]] && (( IDX < ${#NAMES[@]} )) && {
-      for spec in "${THEMES[@]}"; do
-        [[ "$(spec_field "$spec" 1)" == "${NAMES[$IDX]}" ]] && { apply_spec "$spec"; exit 0; }
-      done
-      exit 0
-    }
-  else
-    CF_STATUS=$?
-    (( CF_STATUS == 2 )) && exit 0
+  # Write-ahead session (C7): marker + snapshot BEFORE the picker can
+  # fire any preview leg; the QML hook then calls --preview per move.
+  PREVIEW_ON=1
+  preview_begin || PREVIEW_ON=0
+  IDX="$(KOX_CF_PREVIEW_CMD="$([[ $PREVIEW_ON -eq 1 ]] && printf '%s' "$HOME/.local/bin/kox-pickers/kox-theme")" "$COVERFLOW" 'Theme' "$INIT" "$JSON")"
+  CF_STATUS=$?
+  if (( CF_STATUS == 0 )) && [[ "$IDX" =~ ^[0-9]+$ ]] && (( IDX < ${#NAMES[@]} )); then
+    for spec in "${THEMES[@]}"; do
+      [[ "$(spec_field "$spec" 1)" == "${NAMES[$IDX]}" ]] && apply_spec "$spec"
+    done
+    preview_clear_commit
+    exit 0
   fi
+  # Esc/cancel (wrapper exit 2) and QML failure (exit 1) both revert
+  # the preview BEFORE anything else runs — on failure the fuzzel
+  # fallback below must offer the original theme, not a candidate.
+  # (Session never began -> no legs fired; just discard partial state.)
+  if (( PREVIEW_ON )); then preview_revert; else preview_clear_commit; fi
+  (( CF_STATUS == 2 )) && exit 0
   # Quickshell installed but the QML run failed: fall through to fuzzel.
 fi
 

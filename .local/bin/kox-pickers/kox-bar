@@ -90,15 +90,48 @@ saved_style() {
 
 # ---- live values (kox-scale + kox-theme own these; we read, never set) --
 
-read_accent() { # current @accent_color from theme-accent.css
-  local accent=""
-  if [[ -r "$ACCENT_CSS" ]]; then
-    accent="$(sed -nE \
-      's/^[[:space:]]*@define-color[[:space:]]+accent_color[[:space:]]+(#[0-9a-fA-F]{6});.*/\1/p' \
-      "$ACCENT_CSS" 2>/dev/null | head -n 1)"
+# Committed-accent derivation (contract C5/D12/Q4, implemented Phase 3):
+# __ACCENT__ derives from COMMITTED state only, never from a preview
+# candidate. Primary: pickers/theme-border (first 6 of rrggbbaa). During
+# an active preview (marker present) theme-border holds the CANDIDATE,
+# so the snapshot copy is authoritative instead; with no usable
+# snapshot the committed pickers/theme name resolves through kox-theme's
+# THEMES table (read-only parse — kox-theme stays its sole owner).
+# Fallback: that table's accent field. Final: shipped default #2ec4b6,
+# said out loud on stderr. theme-accent.css is never parsed here.
+read_accent() {
+  local border="" theme_name="" accent=""
+  local marker="${XDG_STATE_HOME:-$HOME/.local/state}/kox/preview.json"
+  local snap_border="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kox/preview/.config/kox/pickers/theme-border"
+  if [[ -f "$marker" ]]; then
+    if [[ -r "$snap_border" ]]; then
+      border="$(head -n 1 "$snap_border" 2>/dev/null | tr -d ' \r')"
+      if [[ "$border" =~ ^[0-9a-fA-F]{8}$ ]]; then
+        printf '#%s\n' "${border:0:6}"
+        return 0
+      fi
+    fi
+    # Marker present but no usable snapshot border: fall through to the
+    # committed theme-table resolution below (never the candidate file).
+  elif [[ -r "$STATE_DIR/theme-border" ]]; then
+    border="$(head -n 1 "$STATE_DIR/theme-border" 2>/dev/null | tr -d ' \r')"
+    if [[ "$border" =~ ^[0-9a-fA-F]{8}$ ]]; then
+      printf '#%s\n' "${border:0:6}"
+      return 0
+    fi
+    # Malformed theme-border falls through to the fallback (C5).
   fi
-  [[ "$accent" =~ ^#[0-9a-fA-F]{6}$ ]] || accent="#2ec4b6"  # shipped default
-  printf '%s\n' "$accent"
+  theme_name="$(head -n 1 "$STATE_DIR/theme" 2>/dev/null | tr -d ' \r')"
+  if [[ -n "$theme_name" ]]; then
+    accent="$(grep -m1 -F "\"$theme_name|" "$HOME/.local/bin/kox-pickers/kox-theme" 2>/dev/null \
+              | awk -F'|' '{print $4}' | tr -d ' \r"')"
+    if [[ "$accent" =~ ^#[0-9a-fA-F]{6}$ ]]; then
+      printf '%s\n' "$accent"
+      return 0
+    fi
+  fi
+  printf 'kox-bar: no committed accent derivable (theme-border/theme); using shipped default #2ec4b6\n' >&2
+  printf '%s\n' "#2ec4b6"  # shipped default
 }
 
 render_tokens() { # emit KEY=VALUE lines for the renderer

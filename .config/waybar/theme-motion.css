@@ -1,0 +1,21 @@
+/* GENERATED — DO NOT EDIT — source: motion.tokens */
+#workspaces button {
+    transition: all 0.2s, background-color 0.25s cubic-bezier(0.05, 0.9, 0.1, 1.0);
+}
+
+#custom-wifi, #custom-bluetooth, #pulseaudio, #custom-battery, #custom-power {
+    transition: background-color 0.15s ease;
+}
+
+#custom-recording.recording {
+    animation: kox-recording-pulse 1s ease-in-out infinite alternate;
+}
+
+@keyframes kox-recording-pulse {
+    from {
+        opacity: 1;
+    }
+    to {
+        opacity: 0.35;
+    }
+}

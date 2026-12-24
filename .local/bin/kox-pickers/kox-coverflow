@@ -9,7 +9,10 @@
 #
 # IPC contract (unchanged from the old picker):
 #   IN  env:  KOX_CF_JSON / KOX_CF_OUT / KOX_CF_TITLE / KOX_CF_INITIAL
-#             (+ optional KOX_CF_COLORFILTER / KOX_CF_ACCENT / KOX_CF_TEST*)
+#             (+ optional KOX_CF_COLORFILTER / KOX_CF_ACCENT / KOX_CF_TEST*
+#             + KOX_CF_PREVIEW_CMD: live-preview hook, theme picker only —
+#             QML calls `<cmd> --preview <label>` debounced on selection
+#             change; unset/empty disables preview entirely)
 #   OUT file: selected index written to $KOX_CF_OUT, "-1" on cancel,
 #             then the QML quits itself (150 ms grace timer).
 set -u
@@ -25,7 +28,7 @@ QML="$HOME/.config/kox-pickers/kox-coverflow.qml"
 OUT="/tmp/kox-cf-$$-$RANDOM.out"
 rm -f "$OUT"
 KOX_CF_JSON="$JSON" KOX_CF_OUT="$OUT" KOX_CF_TITLE="$TITLE" \
-  KOX_CF_INITIAL="$INITIAL" \
+  KOX_CF_INITIAL="$INITIAL" KOX_CF_PREVIEW_CMD="${KOX_CF_PREVIEW_CMD:-}" \
   quickshell -p "$QML" >/dev/null 2>&1
 if [[ -f "$OUT" ]]; then
   RESULT="$(cat "$OUT")"

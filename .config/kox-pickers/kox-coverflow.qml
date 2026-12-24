@@ -26,6 +26,8 @@ ShellRoot {
   property string defAccent: Quickshell.env("KOX_CF_ACCENT") || "#e8e8ea"
   property string testDir: Quickshell.env("KOX_CF_TESTDIR") || ""
   property bool testCancel: (Quickshell.env("KOX_CF_TESTCANCEL") || "0") === "1"
+  // Live-preview hook (theme picker only; empty disables it entirely).
+  property string previewCmd: Quickshell.env("KOX_CF_PREVIEW_CMD") || ""
 
   // One animation language for the whole picker.
   property int animDur: 200
@@ -41,6 +43,7 @@ ShellRoot {
   property var full: []
   property var shown: []
   property int sel: 0
+  onSelChanged: schedulePreview()
   property string query: ""
   property string activeBucket: ""
   property bool gridMode: false
@@ -88,6 +91,7 @@ ShellRoot {
     if (sel < 0) sel = 0;
     rowView.centerNarrow();
     syncViews();
+    schedulePreview();
   }
 
   function syncViews() {
@@ -102,6 +106,15 @@ ShellRoot {
     if (shown.length === 0) return;
     sel = Math.max(0, Math.min(shown.length - 1, sel + d));
     syncViews();
+  }
+
+  // Live preview (Phase 3): selection changes (keys, clicks, slideshow,
+  // filter results) restart a 150 ms debounce — the micro motion tier
+  // (motion.tokens duration.micro.ms) inside the blueprint's 120-200 ms
+  // budget — then ask the host tool to preview the focused card. The
+  // picker itself applies nothing; Enter/Esc commit/revert host-side.
+  function schedulePreview() {
+    if (previewCmd !== "") previewTimer.restart();
   }
 
   function writeResult(value) {
@@ -185,6 +198,16 @@ ShellRoot {
     id: quitTimer
     interval: 150
     onTriggered: Qt.quit()
+  }
+
+  Timer {
+    id: previewTimer
+    interval: 150
+    repeat: false
+    onTriggered: {
+      if (previewCmd !== "" && shown.length > 0 && sel >= 0 && sel < shown.length)
+        Quickshell.execDetached([previewCmd, "--preview", shown[sel].label]);
+    }
   }
 
   Timer {
