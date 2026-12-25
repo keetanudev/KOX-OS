@@ -624,6 +624,7 @@ row_plymouth() { # 19-plymouth — arch-port only (Phase 7b); INFO-tier row
     local theme_dir="$REPO_ROOT/plymouth/themes/kox" missing=""
     [[ -r "$theme_dir/kox.plymouth" ]] || missing="$missing kox.plymouth"
     [[ -r "$theme_dir/kox.script" ]] || missing="$missing kox.script"
+    [[ -r "$theme_dir/logo.png" ]] || missing="$missing logo.png"
     if [[ -n "$missing" ]]; then
         ROW_RESULT="FAIL"
         ROW_MSG="plymouth theme missing:$missing"

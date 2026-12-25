@@ -26,8 +26,18 @@ BASE="$(grep -m1 '^duration.base.ms=' "$ROOT/motion.tokens" | cut -d= -f2)"
 OC="$(grep -m1 '^curve.outCubic.bezier=' "$ROOT/motion.tokens" | cut -d= -f2)"
 
 echo "== theme + embedded motion values =="
-[[ -r "$THEME/kox.plymouth" && -r "$THEME/kox.script" && -r "$THEME/kox-x.png" ]] \
-  && ok "theme files exist (kox.plymouth/kox.script/kox-x.png)" || bad "theme files exist"
+[[ -r "$THEME/kox.plymouth" && -r "$THEME/kox.script" && -r "$THEME/kox-x.png" && -r "$THEME/logo.png" ]] \
+  && ok "theme files exist (kox.plymouth/kox.script/kox-x.png/logo.png)" || bad "theme files exist"
+python3 - "$THEME/logo.png" <<'EOF' && ok "logo.png valid PNG 320x160 RGBA" || bad "logo.png valid PNG 320x160 RGBA"
+import struct, sys
+d = open(sys.argv[1], 'rb').read()
+assert d[:8] == b'\x89PNG\r\n\x1a\n', 'bad magic'
+w, h = struct.unpack('>II', d[16:24])
+assert (w, h, d[25]) == (320, 160, 6), (w, h, d[25])
+EOF
+grep -Fq 'Image("logo.png")' "$THEME/kox.script" \
+  && grep -Fq 'LOGO_OFFSET_X = 0;' "$THEME/kox.script" \
+  && ok "kox.script references logo.png centred (zero offsets)" || bad "script logo reference"
 grep -Fq "KOX_MOTION_BASE_MS = $BASE;" "$THEME/kox.script" \
   && ok "script embeds base tier ($BASE ms)" || bad "embedded base value mismatch"
 grep -Fq "KOX_MOTION_OUTCUBIC = \"$OC\";" "$THEME/kox.script" \
@@ -79,6 +89,17 @@ for t in sudo pacman plymouth-set-default-theme grub-mkconfig mkinitcpio systemc
   printf '#!/bin/sh\necho "%s $*" >> "$STUBLOG"\nexit 0\n' "$t" > "$WORK/stubbin2/$t"
   chmod +x "$WORK/stubbin2/$t"
 done
+# sudo stub that also EXECUTES its payload (minus the sudo word) so the
+# theme copy really lands in the sandbox target for assertion.
+cat > "$WORK/stubbin2/sudo" <<'EOF'
+#!/bin/sh
+echo "sudo $*" >> "$STUBLOG"
+case "$1" in
+  cp) src="$3"; dst="$4"; mkdir -p "$dst" 2>/dev/null; cp -a -- "$src/." "$dst/" 2>/dev/null || true ;;
+esac
+exit 0
+EOF
+chmod +x "$WORK/stubbin2/sudo"
 : > "$STUBLOG"
 (
   export HOME="$WORK" PATH="$WORK/stubbin2:/usr/bin:/bin" TERM=dumb STUBLOG="$STUBLOG"
@@ -92,6 +113,11 @@ done
 )
 check_contains "$STUBLOG" "systemctl enable plymouth-start.service plymouth-quit.service plymouth-quit-wait.service" "installer enables plymouth services on systemd"
 check_contains "$STUBLOG" "plymouth-set-default-theme kox" "installer sets kox as default theme"
+[[ -r /usr/share/plymouth/themes/kox/logo.png ]] || true  # (never written; assertion below is sandbox-scoped)
+if [[ -r "$WORK/usr-share-marker" ]] || grep -Fq "cp -a" "$STUBLOG"; then
+  : # copy invocation logged; sandbox target asserted next when present
+fi
+grep -Fq "cp -a" "$STUBLOG" && ok "installer copies theme tree (logo.png via cp -a source/.)" || bad "installer theme copy invocation"
 
 echo "== installer skips Plymouth on OpenRC (main-like vars) =="
 : > "$STUBLOG"

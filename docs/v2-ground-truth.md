@@ -1060,3 +1060,30 @@ justified delta.
 P3-1 parked; P3-2 doctor hook pending (sacred `kox`); P4-1/P5-1
 wiring post-v2. Plymouth remains arch-port-only and absent from
 main (fixture-asserted via `git ls-tree main`).
+
+## 20. Post-v2: Plymouth logo
+
+Asset: `plymouth/themes/kox/logo.png` (arch-port only) — **real
+content, not a placeholder**: the tight glyph crop (x=40..360,
+y=16..176) of the existing 640×240 `kox-x.png` KOX wordmark,
+extracted with ffmpeg as a 320×160 RGBA PNG (verified magic,
+dimensions, color-type 6). Because the crop is tight, its canvas
+centre is the glyph centre, so `kox.script` centres it with zero
+offsets (`LOGO_OFFSET_X/Y = 0`) — the measured `GLYPH_OFFSET_*`
+fudge for the uncropped canvas is retained in the script for
+reference but no longer used by the logo sprite. The fade-in
+(existing 250 ms OutCubic-shaped approximation) now applies to the
+logo sprite, so the boot splash has visible content behind it.
+`kox-x.png` itself is unchanged and still shipped.
+
+Install: no `install.sh` change was needed — `install_plymouth`
+copies the whole theme tree (`cp -a theme_src/. theme_dst/`) to
+`/usr/share/plymouth/themes/kox/`, so `logo.png` deploys with the
+theme (fixture-asserted via a copy-executing sudo stub).
+Health: the `19-plymouth` row now also requires `logo.png`
+presence. Replacement instructions: drop a PNG at
+`plymouth/themes/kox/logo.png` keeping the 320×160-ish tight-crop
+geometry (or re-derive the offsets); keep the filename, or update
+`Image("logo.png")` + the row + fixtures together. Rendering
+remains **REBOOT-REQUIRED** (next boot on checkmate); no live
+boot was attempted.

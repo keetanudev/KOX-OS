@@ -1,5 +1,7 @@
 // kox.script — KOX OS Plymouth `script`-module theme.
-// Minimal: dark background, centered kox-x.png logo, short fade-in.
+// Minimal: dark background, centered logo.png (post-v2 logo asset),
+// short fade-in. Syntax per Plymouth script module: custom functions
+// require `fun`.
 // Syntax per Plymouth script module: custom functions require `fun`.
 //
 // v2 motion tokens, EMBEDDED (sanctioned exception `plymouth-boot` in
@@ -17,7 +19,7 @@ fade_frame = 0;
 Window.SetBackgroundTopColor(0.090, 0.086, 0.118);    // KOX dark #17161e
 Window.SetBackgroundBottomColor(0.090, 0.086, 0.118);
 
-logo_img = Image("kox-x.png");                        // valid PNG in ImageDir
+logo_img = Image("logo.png");                         // post-v2 logo asset (320x160 RGBA, valid PNG in ImageDir)
 logo_sprite = Sprite(logo_img);
 logo_sprite.SetZ(10);
 logo_sprite.SetOpacity(1);
@@ -36,11 +38,17 @@ logo_sprite.SetOpacity(1);
 GLYPH_OFFSET_X = 101.5;
 GLYPH_OFFSET_Y = 23.5;
 
+// logo.png (post-v2) is the tight glyph crop of kox-x.png (content
+// bbox x=40..360, y=16..176 of the 640x240 canvas), so its canvas
+// centre IS the glyph centre: no offset needed.
+LOGO_OFFSET_X = 0;
+LOGO_OFFSET_Y = 0;
+
 fun recenter() {
     screen_w = Window.GetWidth();
     screen_h = Window.GetHeight();
-    logo_sprite.SetPosition(Window.GetX() + screen_w / 2 - logo_img.GetWidth() / 2 + GLYPH_OFFSET_X,
-                            Window.GetY() + screen_h / 2 - logo_img.GetHeight() / 2 + GLYPH_OFFSET_Y,
+    logo_sprite.SetPosition(Window.GetX() + screen_w / 2 - logo_img.GetWidth() / 2 + LOGO_OFFSET_X,
+                            Window.GetY() + screen_h / 2 - logo_img.GetHeight() / 2 + LOGO_OFFSET_Y,
                             10);
     // Fade-in over KOX_MOTION_BASE_MS (~15 refresh frames at 60 fps),
     // OutCubic-shaped: opacity = 1 - (1-p)^3 for progress p.
