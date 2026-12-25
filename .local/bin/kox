@@ -261,7 +261,7 @@ cmd_help() {
     help_row wallpaper "open the visual wallpaper picker (Hyprpaper)"
     help_row "wallpaper --restore" "re-apply the saved wallpaper"
     help_row bar "pick a bar style (minimal/dense/floating/accent-line/full); --restore re-renders"
-    help_row cursor "open the cursor theme picker (fuzzel)"
+    help_row cursor "open the visual cursor theme picker"
 
     printf '\n  %sSESSION%s\n' "$CYAN" "$RESET"
     help_row lock "lock the session (quickshell + PAM)"

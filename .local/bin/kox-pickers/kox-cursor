@@ -1,12 +1,24 @@
 #!/usr/bin/env bash
-# kox-cursor: K.OX cursor theme selector.
+# kox-cursor: K.OX visual cursor theme selector.
 #
-# Deliberately lightweight (fuzzel dmenu, no coverflow): cursor themes have
-# no meaningful preview imagery, and the rice's cachy-cursor could not even
-# run here (its preview tiles needed ImageMagick, absent on KOX).
+# Same architecture as the other kox pickers (coverflow + fuzzel fallback,
+# state file + --restore re-apply after a dotfile deploy, notify(),
+# kox-coverflow IPC: env in, /tmp result out).
 #
 # Sources: any theme directory containing a cursors/ subdir, from
-# /usr/share/icons + the user icon dirs.
+# /usr/share/icons + the user icon dirs (~/.icons, ~/.local/share/icons).
+# Picker: fullscreen coverflow with a generated preview card per theme when
+# quickshell is installed, else fuzzel with the card as the row icon.
+#
+# Preview backend: pure stdlib Python (no ffmpeg/ImageMagick needed). Each
+# Xcursor file is parsed directly, a handful of representative glyphs
+# (arrow, hand, text, wait, crosshair, h/v resize, move) are alpha-composited
+# onto a 480x300 dark tile sheet and cached as PNG in
+# ~/.cache/kox/pickers/cursors/<theme>.png, invalidated when the theme or
+# this script changes. Missing glyphs fall back gracefully; a card is never
+# blank. Cursor themes have no meaningful color palette, so the coverflow
+# color-filter dots are hidden (KOX_CF_COLORFILTER=0).
+#
 # Applies (per selection):
 #   - hyprctl setcursor <theme> <size>   live, Hyprland-native (size 24)
 #   - gsettings cursor-theme <theme>     live, GTK/libadwaita apps
@@ -19,10 +31,13 @@ set -u
 
 STATE_DIR="$HOME/.config/kox/pickers"
 STATE="$STATE_DIR/cursor"
+CACHE="$HOME/.cache/kox/pickers"
+COVERFLOW="$HOME/.local/bin/kox-pickers/kox-coverflow"
 CURSOR_SIZE="${KOX_CURSOR_SIZE:-24}"
 PROMPT="Cursor: "
+SCRIPT_PATH="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
 
-mkdir -p "$STATE_DIR"
+mkdir -p "$STATE_DIR" "$CACHE/cursors"
 
 notify() { notify-send "Cursor" "$1" 2>/dev/null || true; }
 
@@ -50,11 +65,25 @@ list_themes() {
   } | while IFS= read -r d; do basename "$(dirname "$d")"; done | sort -u
 }
 
+# User themes shadow system themes of the same name; resolve the directory
+# that apply/name and preview should read.
+theme_dir_for() {
+  local name="$1" d
+  for d in "$HOME/.icons/$name" "$HOME/.local/share/icons/$name" \
+           "/usr/share/icons/$name"; do
+    if [[ -d "$d/cursors" ]]; then
+      printf '%s\n' "$d"
+      return 0
+    fi
+  done
+  return 1
+}
+
 apply() { # $1 = theme name
   local theme="$1"
   [[ -n "$theme" ]] || return 1
   # 1. Hyprland-native apply (session); non-fatal if the keyword is absent
-  #    in this build — gsettings below still covers every GTK app.
+  # in this build — gsettings below still covers every GTK app.
   hyprctl setcursor "$theme" "$CURSOR_SIZE" >/dev/null 2>&1 || true
   # 2. GTK/libadwaita apps, live.
   command -v gsettings >/dev/null 2>&1 \
@@ -65,6 +94,287 @@ apply() { # $1 = theme name
   # 4. State.
   printf '%s\n' "$theme" > "$STATE"
   notify "$theme (size $CURSOR_SIZE)"
+}
+
+# preview_stale <png> <theme-dir> — is the cached card older than this
+# script or any file in the theme?
+preview_stale() {
+  local dst="$1" dir="$2"
+  [[ -s "$dst" ]] || return 0
+  [[ "$dst" -ot "$SCRIPT_PATH" ]] && return 0
+  find "$dir" -maxdepth 2 -newer "$dst" -print -quit 2>/dev/null | grep -q . && return 0
+  return 1
+}
+
+# render_preview <cursors-dir> <out.png> — parse Xcursor files and write a
+# 480x300 RGB preview sheet. Premultiplied ARGB is composited straight onto
+# the card background while bilinearly scaling each glyph to a 64px box.
+render_preview() {
+  python3 - "$1" "$2" <<'PYEOF'
+import os
+import struct
+import sys
+import zlib
+
+W, H = 480, 300
+BASE_BG = (28, 30, 39)
+TILE_BG = (38, 42, 54)
+TILE_BORDER = (56, 61, 77)
+
+SLOTS = [
+    ("left_ptr", "default", "arrow", "top_left_arrow"),
+    ("pointer", "hand2", "hand", "pointing_hand", "openhand", "grab"),
+    ("text", "xterm", "ibeam"),
+    ("wait", "watch", "progress", "half-busy", "left_ptr_watch"),
+    ("crosshair", "cross", "tcross", "cell", "plus"),
+    ("ew-resize", "col-resize", "size_hor", "h_double_arrow", "sb_h_double_arrow"),
+    ("ns-resize", "row-resize", "size_ver", "v_double_arrow", "sb_v_double_arrow"),
+    ("move", "fleur", "size_all", "all-scroll"),
+]
+
+
+def parse_xcursor(path):
+    try:
+        with open(path, "rb") as fh:
+            data = fh.read()
+    except OSError:
+        return []
+    if len(data) < 16 or data[:4] != b"Xcur":
+        return []
+    try:
+        _magic, _hsz, _ver, ntoc = struct.unpack_from("<4sIII", data, 0)
+    except struct.error:
+        return []
+    imgs = []
+    for i in range(ntoc):
+        off = 16 + i * 12
+        if off + 12 > len(data):
+            break
+        typ, sub, pos = struct.unpack_from("<III", data, off)
+        if typ != 0xFFFD0002 or pos + 36 > len(data):
+            continue
+        try:
+            chsz, ctype, csub, cver, cw, ch, xh, yh, delay = struct.unpack_from("<9I", data, pos)
+        except struct.error:
+            continue
+        if ctype != 0xFFFD0002 or cw == 0 or ch == 0 or cw > 512 or ch > 512:
+            continue
+        pstart = pos + chsz
+        pbytes = cw * ch * 4
+        if pstart + pbytes > len(data):
+            continue
+        imgs.append({
+            "size": sub,
+            "w": cw,
+            "h": ch,
+            "pix": data[pstart:pstart + pbytes],
+        })
+    return imgs
+
+
+def pick_image(imgs):
+    if not imgs:
+        return None
+    # Prefer the size closest to 64px (the preview glyph box), first frame.
+    return min(imgs, key=lambda im: (abs(im["size"] - 64), im["size"]))
+
+
+def sample_bilinear(im, u, v):
+    # u, v in source pixel coordinates; premultiplied ARGB.
+    w, h, pix = im["w"], im["h"], im["pix"]
+    x0 = int(u // 1)
+    y0 = int(v // 1)
+    fx = u - x0
+    fy = v - y0
+    if x0 < 0:
+        x0, fx = 0, 0.0
+    if y0 < 0:
+        y0, fy = 0, 0.0
+    x1 = min(w - 1, x0 + 1)
+    y1 = min(h - 1, y0 + 1)
+    x0 = min(w - 1, x0)
+    y0 = min(h - 1, y0)
+
+    def px(x, y):
+        p = struct.unpack_from("<I", pix, (y * w + x) * 4)[0]
+        return ((p >> 24) & 0xFF, (p >> 16) & 0xFF, (p >> 8) & 0xFF, p & 0xFF)
+
+    a00, r00, g00, b00 = px(x0, y0)
+    a10, r10, g10, b10 = px(x1, y0)
+    a01, r01, g01, b01 = px(x0, y1)
+    a11, r11, g11, b11 = px(x1, y1)
+    w00 = (1 - fx) * (1 - fy)
+    w10 = fx * (1 - fy)
+    w01 = (1 - fx) * fy
+    w11 = fx * fy
+    return (
+        a00 * w00 + a10 * w10 + a01 * w01 + a11 * w11,
+        r00 * w00 + r10 * w10 + r01 * w01 + r11 * w11,
+        g00 * w00 + g10 * w10 + g01 * w01 + g11 * w11,
+        b00 * w00 + b10 * w10 + b01 * w01 + b11 * w11,
+    )
+
+
+def blend_pixel(buf, x, y, pr, pg, pb, a):
+    if x < 0 or y < 0 or x >= W or y >= H:
+        return
+    inv = 1.0 - (a / 255.0)
+    i = (y * W + x) * 3
+    buf[i] = min(255, max(0, int(pr + buf[i] * inv + 0.5)))
+    buf[i + 1] = min(255, max(0, int(pg + buf[i + 1] * inv + 0.5)))
+    buf[i + 2] = min(255, max(0, int(pb + buf[i + 2] * inv + 0.5)))
+
+
+def rounded_rect(buf, x0, y0, x1, y1, radius, rgb):
+    r, g, b = rgb
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            cx = min(x - x0, x1 - 1 - x)
+            cy = min(y - y0, y1 - 1 - y)
+            if cx < radius and cy < radius:
+                dx = radius - cx
+                dy = radius - cy
+                if dx * dx + dy * dy > radius * radius:
+                    continue
+            i = (y * W + x) * 3
+            buf[i], buf[i + 1], buf[i + 2] = r, g, b
+
+
+def rounded_border(buf, x0, y0, x1, y1, radius, rgb):
+    # 1px rounded border (outer shape minus 1px-inset inner shape).
+    r, g, b = rgb
+    for y in range(y0, y1):
+        for x in range(x0, x1):
+            cx = min(x - x0, x1 - 1 - x)
+            cy = min(y - y0, y1 - 1 - y)
+            outer = True
+            if cx < radius and cy < radius:
+                dx = radius - cx
+                dy = radius - cy
+                if dx * dx + dy * dy > radius * radius:
+                    outer = False
+            ix0, iy0, ix1, iy1 = x0 + 1, y0 + 1, x1 - 1, y1 - 1
+            inner = False
+            if ix0 <= x < ix1 and iy0 <= y < iy1:
+                icx = min(x - ix0, ix1 - 1 - x)
+                icy = min(y - iy0, iy1 - 1 - y)
+                ir = max(1, radius - 1)
+                if icx < ir and icy < ir:
+                    dx = ir - icx
+                    dy = ir - icy
+                    inner = dx * dx + dy * dy <= ir * ir
+                else:
+                    inner = True
+            if outer and not inner:
+                i = (y * W + x) * 3
+                buf[i], buf[i + 1], buf[i + 2] = r, g, b
+
+
+def draw_cursor(buf, im, cx, cy, box):
+    w, h = im["w"], im["h"]
+    scale = min(box / w, box / h)
+    tw = max(1, int(round(w * scale)))
+    th = max(1, int(round(h * scale)))
+    ox = cx - tw // 2
+    oy = cy - th // 2
+    for dy in range(th):
+        sy = (dy + 0.5) / scale - 0.5
+        for dx in range(tw):
+            sx = (dx + 0.5) / scale - 0.5
+            a, r, g, b = sample_bilinear(im, sx, sy)
+            if a < 0.5:
+                continue
+            blend_pixel(buf, ox + dx, oy + dy, r, g, b, a)
+
+
+def write_png(path, buf):
+    raw = bytearray()
+    for y in range(H):
+        raw.append(0)
+        raw.extend(buf[y * W * 3:(y + 1) * W * 3])
+
+    def chunk(tag, data):
+        return (struct.pack(">I", len(data)) + tag + data +
+                struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+    png = b"\x89PNG\r\n\x1a\n"
+    png += chunk(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 2, 0, 0, 0))
+    png += chunk(b"IDAT", zlib.compress(bytes(raw), 9))
+    png += chunk(b"IEND", b"")
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as fh:
+        fh.write(png)
+    os.replace(tmp, path)
+
+
+def main():
+    cursors_dir, out_path = sys.argv[1], sys.argv[2]
+    buf = bytearray(bytes(BASE_BG) * (W * H))
+    # Subtle vertical gradient toward the bottom.
+    for y in range(H):
+        t = y / float(H - 1)
+        dr = int(BASE_BG[0] - 4 * t)
+        dg = int(BASE_BG[1] - 4 * t)
+        db = int(BASE_BG[2] - 5 * t)
+        i = y * W * 3
+        buf[i:i + W * 3] = bytes((dr, dg, db)) * W
+
+    cols, rows = 4, 2
+    tile_w, tile_h = 96, 106
+    gap_x, gap_y = 8, 12
+    start_x = (W - (cols * tile_w + (cols - 1) * gap_x)) // 2
+    start_y = (H - (rows * tile_h + (rows - 1) * gap_y)) // 2
+
+    # Resolve one cursor image per slot.
+    resolved = []
+    for names in SLOTS:
+        im = None
+        for n in names:
+            p = os.path.join(cursors_dir, n)
+            if os.path.exists(p):
+                im = pick_image(parse_xcursor(p))
+                if im:
+                    break
+        resolved.append(im)
+
+    # If no named slot resolved, try any parseable cursor file as fallback.
+    if not any(resolved):
+        try:
+            for n in sorted(os.listdir(cursors_dir)):
+                p = os.path.join(cursors_dir, n)
+                if os.path.isfile(p):
+                    im = pick_image(parse_xcursor(p))
+                    if im:
+                        resolved = [im] + [None] * 7
+                        break
+        except OSError:
+            pass
+
+    for idx in range(cols * rows):
+        col, row = idx % cols, idx // cols
+        x0 = start_x + col * (tile_w + gap_x)
+        y0 = start_y + row * (tile_h + gap_y)
+        rounded_rect(buf, x0, y0, x0 + tile_w, y0 + tile_h, 12, TILE_BG)
+        rounded_border(buf, x0, y0, x0 + tile_w, y0 + tile_h, 12, TILE_BORDER)
+        im = resolved[idx] if idx < len(resolved) else None
+        if im:
+            draw_cursor(buf, im, x0 + tile_w // 2, y0 + tile_h // 2, 64)
+        else:
+            # small dim placeholder dot so the card never looks broken
+            r = 9
+            cx, cy = x0 + tile_w // 2, y0 + tile_h // 2
+            for yy in range(cy - r, cy + r + 1):
+                for xx in range(cx - r, cx + r + 1):
+                    if (xx - cx) ** 2 + (yy - cy) ** 2 <= r * r:
+                        i = (yy * W + xx) * 3
+                        buf[i], buf[i + 1], buf[i + 2] = TILE_BORDER
+
+    write_png(out_path, buf)
+
+
+if __name__ == "__main__":
+    main()
+PYEOF
 }
 
 if [[ "${1:-}" == "--restore" ]]; then
@@ -90,12 +400,61 @@ fi
 
 THEMES=()
 while IFS= read -r t; do THEMES+=("$t"); done < <(list_themes)
-[[ ${#THEMES[@]} -eq 0 ]] && { notify "No cursor themes found in /usr/share/icons"; exit 1; }
+[[ ${#THEMES[@]} -eq 0 ]] && { notify "No cursor themes found"; exit 1; }
 
-# Fuzzel dmenu (Rofi icon protocol unused — cursor themes have no previews).
-CHOICE="$(for t in "${THEMES[@]}"; do
-  [[ "$t" == "$CURRENT" ]] && printf '* %s (active)\n' "$t" || printf '%s\n' "$t"
-done | fuzzel --dmenu --prompt "$PROMPT")" || exit 0
+DIRS=(); IMAGES=()
+for i in "${!THEMES[@]}"; do
+  name="${THEMES[$i]}"
+  dir="$(theme_dir_for "$name" || true)"
+  DIRS+=("$dir")
+  dst="$CACHE/cursors/${name}.png"
+  IMAGES+=("$dst")
+  if [[ -n "$dir" ]] && preview_stale "$dst" "$dir"; then
+    # Parallel first-run render: each card is independent and atomic.
+    render_preview "$dir/cursors" "$dst" &
+  fi
+done
+wait
+# Drop any preview that failed to render (QML draws the accent rim anyway).
+for i in "${!IMAGES[@]}"; do
+  [[ -s "${IMAGES[$i]}" ]] || IMAGES[$i]=""
+done
+
+INIT=0
+for i in "${!THEMES[@]}"; do
+  [[ "${THEMES[$i]}" == "$CURRENT" ]] && { INIT=$i; break; }
+done
+
+if command -v quickshell >/dev/null 2>&1; then
+  ACCENT="$(grep -oE '#[0-9a-fA-F]{6}' "$HOME/.config/waybar/theme-accent.css" 2>/dev/null | head -1)"
+  [[ "$ACCENT" =~ ^#[0-9a-fA-F]{6}$ ]] || ACCENT="#7dcfff"
+  JSON="$(for i in "${!THEMES[@]}"; do
+    printf '%s\t%s\n' "${THEMES[$i]}" "${IMAGES[$i]}"
+  done |
+    python3 -c 'import sys,json; print(json.dumps([{"label":l,"image":p} for l,p in (ln.rstrip("\n").split("\t") for ln in sys.stdin)]))')"
+  if IDX="$(KOX_CF_COLORFILTER=0 KOX_CF_ACCENT="$ACCENT" \
+            "$COVERFLOW" 'Cursor' "$INIT" "$JSON")"; then
+    [[ "$IDX" =~ ^[0-9]+$ ]] && (( IDX < ${#THEMES[@]} )) && {
+      apply "${THEMES[$IDX]}"
+      exit 0
+    }
+    exit 0
+  else
+    CF_STATUS=$?
+    (( CF_STATUS == 2 )) && exit 0
+  fi
+  # Quickshell installed but the QML run failed: fall through to fuzzel.
+fi
+
+# Fallback: fuzzel with the preview card as the row icon (active marked).
+CHOICE="$(for i in "${!THEMES[@]}"; do
+  if [[ "${THEMES[$i]}" == "$CURRENT" ]]; then
+    printf '* %s (active)\t%s\n' "${THEMES[$i]}" "${IMAGES[$i]}"
+  else
+    printf '%s\t%s\n' "${THEMES[$i]}" "${IMAGES[$i]}"
+  fi
+done | python3 -c 'import sys; [sys.stdout.buffer.write((p[0] + ("\0icon\x1f" + p[1] if p[1] else "") + "\n").encode()) for ln in sys.stdin for p in [ln.rstrip("\n").split("\t")]]' |
+  fuzzel --dmenu --prompt "$PROMPT")" || exit 0
 THEME="$(printf '%s' "$CHOICE" | sed -E 's/^\* //; s/ \(active\)$//')"
 [[ -z "$THEME" ]] && exit 0
 apply "$THEME"
