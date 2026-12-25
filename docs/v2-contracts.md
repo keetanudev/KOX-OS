@@ -222,7 +222,13 @@ bind_count_live=<non-negative integer>|UNVERIFIED
 deployed_head=<full git sha>
 branch=<main|arch-port>
 deployed_at=<epoch seconds>
+theme_<name>_sha256=<64-hex>   # one per deployed accent palette (post-v2)
 ```
+
+Palette hash keys are informational provenance recorded at deploy
+time (hash of the deployed file). Skip decisions never trust them:
+the themes deploy re-hashes source and destination content on
+every run and skips byte-identical files (post-v2 theme fix).
 
 Canonical key is **`bind_count=`** (aligned in Phase 6a, derivation
 corrected in Phase 6c; the legacy spelling `binds=` is still accepted

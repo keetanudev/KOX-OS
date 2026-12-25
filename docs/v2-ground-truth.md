@@ -1087,3 +1087,72 @@ geometry (or re-derive the offsets); keep the filename, or update
 `Image("logo.png")` + the row + fixtures together. Rendering
 remains **REBOOT-REQUIRED** (next boot on checkmate); no live
 boot was attempted.
+
+## 21. Post-v2: theme reinstall regression
+
+**Root cause (diagnosed before fixing):** accent palettes
+(`themes/{blue,pink}.css` → `~/.local/share/kox/themes/`) deploy
+through `deploy_tree()`, which stages a full copy and `mv -fT`s
+**every** entry unconditionally — there is no content comparison
+anywhere in the path. The Phase 6a dry-run walker deliberately
+mirrors that semantics (`overwrite` whenever the destination
+exists), and the deploy manifest records no theme hashes (only
+bind counts/head/branch/time), so “already deployed” is
+unobservable to both walker and installer alike: every update
+re-renames both palette files (new inodes/mtimes) even when their
+content is byte-identical. Answering the five diagnosis questions:
+(1) walker always emits `overwrite` for existing destinations —
+yes by design mirror; (2) the manifest-identical test compares
+plan vs actual action sets derived from inode+content snapshots —
+it faithfully proves the unconditional behaviour, it cannot prefer
+skips that deploy never performs; (3) manifest records no theme
+state; (4) no conditional copy exists (`deploy_tree` +
+`cp -a` staging is unconditional); (5) no regeneration is involved
+— palettes are static committed CSS, and kox-theme's ffmpeg cards
+write only the cache (`~/.cache/kox/pickers/themes`), never this
+tree.
+
+**Fix (content-aware skip, themes tree only):**
+`deploy_themes` now uses a dedicated `deploy_tree_skip_identical`
+path: per file, identical content (sha256; symlink target compare)
+→ `skip`, different/missing → atomic per-file temp+`mv -fT`
+rename (same rename(2) atomicity and parent-dir creation as
+`deploy_tree`; directory mode/timestamp application preserved).
+Everything else keeps unconditional `deploy_tree` semantics —
+only the small static palette tree opts in, so the blast radius is
+two files. The walker gained a `themes` mode emitting `skip` on
+content equality, `overwrite` on difference, `create` when absent,
+so plan and reality stay identical. `write_deploy_manifest` now
+records `theme_<name>_sha256=<hash>` per deployed palette (the
+destination hash after deploy; C9 updated) — informational
+provenance, never trusted for skip decisions (content is
+re-hashed at deploy time). Known tradeoff, accepted: a skipped
+file keeps its existing mode/timestamps rather than being
+restamped from source (deploy_tree restamps); content is what
+`kox-theme` reads, and per-file mode drift on these 644 files is
+not a real-world case. Fixtures prove: first deploy creates,
+second deploy skips with zero inode changes in the theme dir,
+single-palette change overwrites only that file, manifest carries
+the hashes, and the manifest-identical test passes in all three
+scenarios (its harness learned the `skip` read-back for the
+themes tree).
+
+**Incident found during this fix's regression sweep (repaired same
+session, with human approval):** the install fixtures' no-session
+sourced-function test set `HOME` to the fixture dir *before* sourcing
+`install.sh`, which recomputes `TARGET_HOME` from `$HOME` at source
+time — but the test then reassigned `TARGET_HOME` to the fixture
+home without updating the derived globals consistently as first
+written, and an earlier variant of the block had leaked a real
+manifest into live `~/.local/state/kox/manifest` (birth 16:00 during
+fixture runs; content: static 118/live 118 from the then-current
+HEAD). Effect: the binds row flipped WARN→PASS in every context
+(22→23 PASS lines), which is how it was caught. Remediation: leaked
+file removed (provenance recorded before deletion; it was the sole
+file in that state dir), both sourced blocks now pin
+`TARGET_HOME`/`WALLPAPER_DIR`/`PROFILE_FILE` after sourcing, a
+regression assertion fails the suite if a live manifest appears,
+and all contexts were re-verified at the 6b baseline
+(`1 passed, 1 warned, 0 failed, 16 skipped`, 22 PASS lines) with
+no live manifest recreated. The leaked file was itself correct
+static-manifest content — no other live state was touched.
