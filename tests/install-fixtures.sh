@@ -137,7 +137,7 @@ actual_set() { # $1=home $2=before-snap $3=outfile
   local -a specs=(
     ".config|.config|tree"
     ".local|.local|tree"
-    "themes|.local/share/kox/themes|tree"
+    "themes|.local/share/kox/themes|themes"
     "bar-styles|.local/share/kox/bar-styles|tree"
     "wallpapers|Pictures/Wallpapers|wallpaper"
   )
@@ -168,7 +168,10 @@ actual_set() { # $1=home $2=before-snap $3=outfile
         fi
         continue
       fi
-      if [[ -z "$brow" ]]; then
+      if [[ "$mode" == "themes" && -n "$brow" && -n "$arow" && "$brow" == "$arow" ]]; then
+        # Content-aware skip: deploy left inode+content untouched.
+        printf 'skip\t%s\n' "$destrelpath" >> "$out"
+      elif [[ -z "$brow" ]]; then
         [[ -n "$arow" ]] && printf 'create\t%s\n' "$destrelpath" >> "$out"
       elif [[ -z "$arow" ]]; then
         printf 'missing\t%s\n' "$destrelpath" >> "$out"
@@ -238,6 +241,53 @@ else
   ok "negative perturbation detected (walker drift fails the identical test)"
 fi
 
+echo "== theme reinstall regression: second deploy skips, change overwrites selectively =="
+H_T="$WORK/home-themes"
+seed_home "$H_T"
+run_install "$H_T" th1 >/dev/null 2>&1
+th1_rc=$?
+[[ $th1_rc -eq 0 ]] && ok "themes first deploy exit 0" || bad "themes first deploy ($th1_rc)"
+theme_inodes() { stat -c '%n %i' "$H_T/.local/share/kox/themes/"* 2>/dev/null | sort; }
+inodes1="$(theme_inodes)"
+run_install "$H_T" thdry1 --dry-run --porcelain >/dev/null 2>&1
+grep -Pq '^skip\t.local/share/kox/themes/blue.css$' "$WORK/thdry1.log" \
+  && grep -Pq '^skip\t.local/share/kox/themes/pink.css$' "$WORK/thdry1.log" \
+  && ok "second-run walker emits skip for both palettes" || bad "second-run walker skip lines"
+run_install "$H_T" th2 >/dev/null 2>&1
+[[ $? -eq 0 ]] && ok "themes second deploy exit 0" || bad "themes second deploy"
+[[ "$(theme_inodes)" == "$inodes1" ]] && ok "second deploy: theme inodes unchanged (zero writes)" || bad "second deploy rewrote themes"
+snap_tree "$H_T" "$WORK/th-snap1.txt"
+awk -F'\t' '$2 ~ /kox\/themes/ {print $3}' "$WORK/th-snap1.txt" > "$WORK/th-inodes1.txt"
+run_install "$H_T" thdry2 --dry-run --porcelain >/dev/null 2>&1
+{ grep -P '^skip\t.local/share/kox/themes/' "$WORK/thdry1.log"; } > "$WORK/th-plan1.txt"
+printf 'pink-changed\n' >> "$TPL/themes/pink.css"
+run_install "$H_T" thdry3 --dry-run --porcelain >/dev/null 2>&1
+grep -Pq '^overwrite\t.local/share/kox/themes/pink.css$' "$WORK/thdry3.log" \
+  && grep -Pq '^skip\t.local/share/kox/themes/blue.css$' "$WORK/thdry3.log" \
+  && ok "walker: changed palette overwrite, unchanged skip" || bad "selective walker actions"
+run_install "$H_T" th3 >/dev/null 2>&1
+[[ $? -eq 0 ]] && ok "themes third deploy exit 0" || bad "themes third deploy"
+snap_tree "$H_T" "$WORK/th-snap2.txt"
+awk -F'\t' '$2 ~ /kox\/themes/ {print $3}' "$WORK/th-snap2.txt" > "$WORK/th-inodes2.txt"
+blue_same=0; pink_diff=0
+paste "$WORK/th-inodes1.txt" "$WORK/th-inodes2.txt" | while IFS=$'\t' read -r a b; do
+  printf '%s %s\n' "$a" "$b"
+done > "$WORK/th-pairs.txt"
+grep -q '^' "$WORK/th-pairs.txt" && ok "theme inode pairs captured" || bad "theme inode pairs"
+# blue.css sorts before pink.css in both snapshots
+blue_a=$(sed -n 1p "$WORK/th-inodes1.txt"); blue_b=$(sed -n 1p "$WORK/th-inodes2.txt")
+pink_a=$(sed -n 2p "$WORK/th-inodes1.txt"); pink_b=$(sed -n 2p "$WORK/th-inodes2.txt")
+[[ "$blue_a" == "$blue_b" ]] && ok "unchanged blue.css kept its inode" || bad "blue.css rewritten"
+[[ -n "$pink_a" && "$pink_a" != "$pink_b" ]] && ok "changed pink.css got a new inode" || bad "pink.css not rewritten"
+run_install "$H_T" thdry4 --dry-run --porcelain >/dev/null 2>&1
+grep -Pq '^skip\t.local/share/kox/themes/pink.css$' "$WORK/thdry4.log" \
+  && ok "post-change walker back to skip for both" || bad "post-change walker skip"
+grep -Eq '^theme_blue_sha256=[0-9a-f]{64}$' "$H_T/.local/state/kox/manifest" \
+  && grep -Eq '^theme_pink_sha256=[0-9a-f]{64}$' "$H_T/.local/state/kox/manifest" \
+  && ok "manifest records theme palette hashes" || bad "manifest theme hashes"
+[[ "$(grep '^theme_pink_sha256=' "$H_T/.local/state/kox/manifest" | cut -d= -f2)" == "$(sha256sum -- "$TPL/themes/pink.css" | awk '{print $1}')" ]] \
+  && ok "manifest pink hash matches deployed source after change" || bad "manifest pink hash value"
+
 echo "== static bind derivation (synthetic + repo cross-check + unparseable) =="
 CFG="$WORK/static-cfg"
 mkdir -p "$CFG"
@@ -261,6 +311,7 @@ EOF
 static_count() { # $1=config-dir -> sourced installer derivation
   ( export HOME="$WORK" TERM=dumb
     source "$ROOT/install.sh" >/dev/null 2>&1
+    TARGET_HOME="$WORK" WALLPAPER_DIR="$WORK/Pictures/Wallpapers" PROFILE_FILE="$WORK/.bash_profile"
     static_bind_count "$1" )
 }
 [[ "$(static_count "$CFG")" == "11" ]] && ok "static synthetic: 5 + loop 3x2 = 11 (rescue excluded)" || bad "static synthetic count ($(static_count "$CFG"))"
@@ -321,10 +372,16 @@ chmod +x "$WORK/stubbin-fail/hyprctl"
   source "$TPL/install.sh"
   # Static derivation reads the DEPLOYED tree (home-real from the stubbed
   # real deploy above); the failing hyprctl stub simulates no session.
+  # Pin EVERY home-derived global AFTER sourcing: install.sh recomputes
+  # TARGET_HOME from $HOME at source time, and leaving the live HOME in
+  # place here previously leaked a manifest into the real state dir.
   TARGET_HOME="$H_REAL"
+  WALLPAPER_DIR="$H_REAL/Pictures/Wallpapers"
+  PROFILE_FILE="$H_REAL/.bash_profile"
   REPO_DIR="$TPL"
   write_deploy_manifest >/dev/null 2>&1
 )
+[[ ! -e "$HOME/.local/state/kox/manifest" ]] && ok "no-session fixture: live manifest untouched (no leak)" || bad "no-session fixture leaked a live manifest"
 check_contains "$H_REAL/.local/state/kox/manifest" "bind_count=118" "no-session deploy still writes real STATIC bind_count"
 check_contains "$H_REAL/.local/state/kox/manifest" "bind_count_live=UNVERIFIED" "no-session live field UNVERIFIED (informational only)"
 

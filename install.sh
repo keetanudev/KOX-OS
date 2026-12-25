@@ -972,6 +972,66 @@ deploy_dotfiles() {
     reload_hyprland_if_running
 }
 
+# Content-aware deploy for small static trees (post-v2 theme fix):
+# files whose destination content already matches the source are
+# SKIPPED (inode/mtime untouched); differing/missing files deploy via
+# temp-in-destination + rename(2), the same atomicity deploy_tree
+# guarantees. Directory modes/timestamps are applied last, exactly
+# as in deploy_tree. Used only for the accent-palette tree.
+theme_entry_identical() { # $1=src-entry $2=dest-path
+    local src="$1" dest="$2"
+    if [[ -L "$src" ]]; then
+        [[ -L "$dest" && "$(readlink -- "$dest")" == "$(readlink -- "$src")" ]]
+        return $?
+    fi
+    [[ -f "$src" && -f "$dest" && ! -L "$dest" ]] || return 1
+    local sh dh
+    sh="$(sha256sum -- "$src" 2>/dev/null | awk '{print $1}')"
+    dh="$(sha256sum -- "$dest" 2>/dev/null | awk '{print $1}')"
+    [[ -n "$sh" && "$sh" == "$dh" ]]
+}
+
+deploy_tree_skip_identical() { # $1=src $2=dst $3=label
+    local src="$1" dst="$2" label="$3"
+    [[ -d "$src" ]] || die "Cannot deploy $label: $src is not a directory."
+    mkdir -p -- "$dst" || die "Cannot create $dst."
+    local stage entry rel dest tmp
+    stage="$(mktemp -d -- "$dst/.kox-deploy-skip.XXXXXX")" || die "Could not stage $label."
+    trap 'rm -rf -- "$stage"; trap - RETURN' RETURN
+    cp -a -- "$src/." "$stage/" || { rm -rf -- "$stage"; trap - RETURN; die "Could not stage $label in $stage."; }
+    while IFS= read -r -d '' entry; do
+        rel="${entry#"$stage"/}"
+        dest="$dst/$rel"
+        if [[ -d "$entry" && ! -L "$entry" ]]; then
+            if [[ -e "$dest" && ! -d "$dest" ]]; then rm -f -- "$dest"; fi
+            mkdir -p -- "$dest" || { rm -rf -- "$stage"; trap - RETURN; die "Could not create directory: $dest"; }
+            continue
+        fi
+        mkdir -p -- "$(dirname -- "$dest")" || { rm -rf -- "$stage"; trap - RETURN; die "Could not create parent directory for: $dest"; }
+        if theme_entry_identical "$entry" "$dest"; then
+            info "Skipping unchanged $label entry: $rel"
+            continue
+        fi
+        if [[ -d "$dest" && ! -L "$dest" ]]; then rm -rf -- "$dest"; fi
+        tmp="$(mktemp -- "$(dirname -- "$dest")/.kox-theme-file.XXXXXX")" || { rm -rf -- "$stage"; trap - RETURN; die "Could not stage $label entry: $rel"; }
+        if [[ -L "$entry" ]]; then
+            ln -s -- "$(readlink -- "$entry")" "$tmp" || { rm -f -- "$tmp"; rm -rf -- "$stage"; trap - RETURN; die "Could not deploy $label entry: $rel"; }
+            rm -f -- "$tmp.link" 2>/dev/null || true
+            mv -fT -- "$tmp" "$dest" || { rm -rf -- "$stage"; trap - RETURN; die "Could not deploy $label entry: $rel"; }
+        else
+            cp -a -- "$entry" "$tmp" || { rm -f -- "$tmp"; rm -rf -- "$stage"; trap - RETURN; die "Could not deploy $label entry: $rel"; }
+            mv -fT -- "$tmp" "$dest" || { rm -rf -- "$stage"; trap - RETURN; die "Could not deploy $label entry: $rel"; }
+        fi
+    done < <(find "$stage" -mindepth 1 -print0 | LC_ALL=C sort -z)
+    while IFS= read -r -d '' entry; do
+        rel="${entry#"$stage"/}"
+        chmod --reference="$entry" -- "$dst/$rel" 2>/dev/null || true
+        touch -r "$entry" -- "$dst/$rel" 2>/dev/null || true
+    done < <(find "$stage" -mindepth 1 -type d -print0 | LC_ALL=C sort -zr)
+    rm -rf -- "$stage"
+    trap - RETURN
+}
+
 deploy_wallpapers() {
     step "Installing wallpapers"
 
@@ -1024,11 +1084,12 @@ deploy_themes() {
     fi
 
     # Stage the palettes outside the repository so `kox theme blue|pink`
-    # survives moving or deleting ~/KOX-OS. deploy_tree keeps the update
-    # atomic: a reader sees the old palette or the new one, never a gap.
+    # survives moving or deleting ~/KOX-OS. Content-aware skip (post-v2):
+    # unchanged palettes keep their inode instead of being re-renamed on
+    # every update; changed ones deploy atomically as in deploy_tree.
     local dst="$TARGET_HOME/.local/share/kox/themes"
     info "Staging accent palettes in $dst ..."
-    deploy_tree "$REPO_DIR/themes" "$dst" "accent palettes"
+    deploy_tree_skip_identical "$REPO_DIR/themes" "$dst" "accent palettes"
     ok "Accent palettes staged in $dst."
 }
 
@@ -1786,6 +1847,15 @@ dryrun_tree_lines() { # $1=src $2=dest-rel $3=tree|wallpaper
             else
                 printf 'create\t%s/%s\n' "$destrel" "$rel"
             fi
+        elif [[ "$mode" == "themes" ]]; then
+            # deploy_tree_skip_identical semantics: identical content -> skip.
+            if theme_entry_identical "$entry" "$dest"; then
+                printf 'skip\t%s/%s\n' "$destrel" "$rel"
+            elif [[ -e "$dest" || -L "$dest" ]]; then
+                printf 'overwrite\t%s/%s\n' "$destrel" "$rel"
+            else
+                printf 'create\t%s/%s\n' "$destrel" "$rel"
+            fi
         elif [[ -e "$dest" || -L "$dest" ]]; then
             # deploy_tree replaces unconditionally (mv -fT per entry).
             printf 'overwrite\t%s/%s\n' "$destrel" "$rel"
@@ -1798,7 +1868,7 @@ dryrun_tree_lines() { # $1=src $2=dest-rel $3=tree|wallpaper
 dryrun_plan_lines() {
     dryrun_tree_lines "$REPO_DIR/.config" ".config" tree
     dryrun_tree_lines "$REPO_DIR/.local" ".local" tree
-    dryrun_tree_lines "$REPO_DIR/themes" ".local/share/kox/themes" tree
+    dryrun_tree_lines "$REPO_DIR/themes" ".local/share/kox/themes" themes
     dryrun_tree_lines "$REPO_DIR/bar-styles" ".local/share/kox/bar-styles" tree
     dryrun_tree_lines "$REPO_DIR/wallpapers" "Pictures/Wallpapers" wallpaper
 }
@@ -1993,6 +2063,18 @@ write_deploy_manifest() {
         printf 'deployed_head=%s\n' "$deployed_head"
         printf 'branch=%s\n' "$branch"
         printf 'deployed_at=%s\n' "$(date +%s)"
+        # Post-v2: deployed palette hashes (informational provenance;
+        # skip decisions always re-hash live content, never trust this).
+        local _theme_file _theme_name _theme_hash
+        for _theme_file in "$TARGET_HOME/.local/share/kox/themes/"*; do
+            [[ -f "$_theme_file" && ! -L "$_theme_file" ]] || continue
+            _theme_name="$(basename -- "$_theme_file")"
+            _theme_name="${_theme_name%.*}"
+            [[ "$_theme_name" =~ ^[A-Za-z0-9_-]+$ ]] || continue
+            _theme_hash="$(sha256sum -- "$_theme_file" 2>/dev/null | awk '{print $1}')"
+            [[ "$_theme_hash" =~ ^[0-9a-f]{64}$ ]] || continue
+            printf 'theme_%s_sha256=%s\n' "$_theme_name" "$_theme_hash"
+        done
     } > "$tmp"; then
         chmod 644 "$tmp" 2>/dev/null || true
         mv -f -- "$tmp" "$dest" || { rm -f -- "$tmp"; warn "Could not install deploy manifest."; return 0; }
