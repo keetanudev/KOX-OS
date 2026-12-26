@@ -7,8 +7,8 @@
 #   2. Fuzzel colors  — prompt/selection in [colors] of fuzzel.ini
 #                       (hex-scoped so the [main] prompt glyph never matches)
 #   3. Mako border    — border-color in mako/config + `makoctl reload`
-#   4. Kitty accent   — managed color block in kitty.conf (persists) + live
-#                       `kitty @ set-colors` over the kox-kitty socket
+#   4. Foot accent    — cursor + URL accent colors in foot.ini (persists;
+#                       running foot terminals pick it up on next launch)
 #   5. Wallpaper swap — routed through kox-wallpaper --set (one owner of
 #                       the hyprpaper conf rewrite + daemon restart)
 #   6. Hyprland border— accent border (rrggbbaa) written to
@@ -38,7 +38,7 @@
 # coverflow picker browses, selection changes fire a debounced
 # `kox-theme --preview <name>` (QML hook, KOX_CF_PREVIEW_CMD) applying
 # only the preview tier: legs 1 (Waybar), 2 (Fuzzel), 3 (Mako),
-# 4-live (kitty set-colors only, no managed block), 6 (border) +
+# 4-live (foot.ini accent rewrite), 6 (border) +
 # panel-daemon SIGHUP. Wallpaper (5) and GTK (7) are commit-only;
 # preview writes no picker state files and sends no notification.
 # Ordering is write-ahead (C7): marker (~/.local/state/kox/preview.json)
@@ -68,8 +68,7 @@ STATE_DIR="$HOME/.config/kox/pickers"
 STATE="$STATE_DIR/theme"
 ACCENT_STATE="$STATE_DIR/accent"
 ACCENT_CSS="$HOME/.config/waybar/theme-accent.css"
-KITTY_CONF="$HOME/.config/kitty/kitty.conf"
-KITTY_SOCKET="unix:@kox-kitty"
+FOOT_CONF="$HOME/.config/foot/foot.ini"
 CACHE="$HOME/.cache/kox/pickers"
 COVERFLOW="$HOME/.local/bin/kox-pickers/kox-coverflow"
 HAVE_FFMPEG=0
@@ -190,6 +189,32 @@ ini_set() {
   fi
 }
 
+# foot_set_accent <#rrggbb> — update cursor + urls in [colors-dark] of
+# foot.ini in place, preserving every other line. Returns 1 when the file is
+# absent or the rewrite fails; a byte-identical rewrite is still success.
+foot_set_accent() {
+  local accent="${1#\#}" tmp
+  [[ -f "$FOOT_CONF" ]] || return 1
+  tmp="$(mktemp "${FOOT_CONF}.tmp.XXXXXX")" || return 1
+  awk -v cursor="cursor=191b20 ${accent}" -v urls="urls=${accent}" '
+    BEGIN { section="" }
+    /^[[:space:]]*\[/ {
+      section=$0
+      gsub(/^[[:space:]]*\[/, "", section)
+      gsub(/\][[:space:]]*$/, "", section)
+    }
+    section == "colors-dark" && /^[[:space:]]*cursor[[:space:]]*=/ { print cursor; next }
+    section == "colors-dark" && /^[[:space:]]*urls[[:space:]]*=/ { print urls; next }
+    { print }
+  ' "$FOOT_CONF" > "$tmp" || { rm -f "$tmp"; return 1; }
+  if cmp -s "$tmp" "$FOOT_CONF"; then
+    rm -f "$tmp"
+    return 0
+  fi
+  chmod --reference="$FOOT_CONF" "$tmp" 2>/dev/null || true
+  mv -f "$tmp" "$FOOT_CONF"
+}
+
 apply_spec() { # $1 = spec line
   local name gtk border accent wall scheme
   name="$(spec_field "$1" 1)"; gtk="$(spec_field "$1" 2)"
@@ -231,21 +256,9 @@ apply_spec() { # $1 = spec line
     fi
   fi
 
-  # 4. Kitty: persist a managed accent block, then live-apply over the
-  #    kox-kitty remote socket (non-fatal if kitty is not running).
-  local block
-  block="$(printf '# BEGIN KOX theme (managed by kox-theme — do not edit by hand)\ncursor %s\nurl_color %s\nactive_border_color %s\n# END KOX theme\n' "$accent" "$accent" "$accent")"
-  if [[ -f "$KITTY_CONF" ]]; then
-    sed -i '/^# BEGIN KOX theme/,/^# END KOX theme/d' "$KITTY_CONF"
-    if printf '%s\n' "$block" >> "$KITTY_CONF"; then
-      steps=$((steps + 1))
-    fi
-  fi
-  if pgrep -x kitty >/dev/null 2>&1; then
-    local tmp; tmp="$(mktemp /tmp/kox-kitty-colors.XXXXXX)"
-    printf 'cursor %s\nurl_color %s\nactive_border_color %s\n' "$accent" "$accent" "$accent" > "$tmp"
-    kitty @ --to "$KITTY_SOCKET" set-colors --all "$tmp" >/dev/null 2>&1 || true
-    rm -f "$tmp"
+  # 4. Foot: accent cursor + URL colors in foot.ini (next launch).
+  if foot_set_accent "$accent"; then
+    steps=$((steps + 1))
   fi
 
   # 5. Wallpaper swap (the rice's theme = accent + wallpaper). Routed
@@ -315,8 +328,8 @@ PREVIEW_MARKER="$PREVIEW_STATE_DIR/preview.json"
 PREVIEW_RUNTIME="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
 PREVIEW_SNAP_DIR="$PREVIEW_RUNTIME/kox/preview"
 PICKER_LOCK="$PREVIEW_RUNTIME/kox/picker.lock"
-# Files a preview can touch (kitty.conf included for completeness; the
-# preview tier never writes it — kitty revert re-fires set-colors).
+# Files a preview can touch (foot.ini is rewritten for the live accent leg
+# and restored byte-for-byte by the preview snapshot on revert).
 PREVIEW_TOUCHED=(
   ".config/kox/pickers/theme"
   ".config/kox/pickers/accent"
@@ -324,7 +337,7 @@ PREVIEW_TOUCHED=(
   ".config/waybar/theme-accent.css"
   ".config/fuzzel/fuzzel.ini"
   ".config/mako/config"
-  ".config/kitty/kitty.conf"
+  ".config/foot/foot.ini"
 )
 
 marker_field() { # marker_field <key> -> string value or empty
@@ -402,13 +415,8 @@ preview_refire_signals() { # re-fire live signals from restored values
       pkill -USR1 -x mako 2>/dev/null || true
     fi
   fi
-  if [[ "$accent" =~ ^#[0-9a-fA-F]{6}$ ]] && pgrep -x kitty >/dev/null 2>&1; then
-    local tmp
-    tmp="$(mktemp /tmp/kox-kitty-colors.XXXXXX)" && {
-      printf 'cursor %s\nurl_color %s\nactive_border_color %s\n' "$accent" "$accent" "$accent" > "$tmp"
-      kitty @ --to "$KITTY_SOCKET" set-colors --all "$tmp" >/dev/null 2>&1 || true
-      rm -f "$tmp"
-    }
+  if [[ "$accent" =~ ^#[0-9a-fA-F]{6}$ ]]; then
+    foot_set_accent "$accent" || true
   fi
   if [[ -r "$STATE_DIR/theme-border" ]]; then
     border="$(head -n 1 "$STATE_DIR/theme-border" 2>/dev/null | tr -d ' \r')"
@@ -539,16 +547,9 @@ apply_preview_spec() { # $1 = spec line — preview tier only (see header)
     fi
   fi
 
-  # 4-live. Kitty: live set-colors only; the managed block is written
-  # at commit/revert only (preview must not churn kitty.conf).
-  if pgrep -x kitty >/dev/null 2>&1; then
-    local tmp
-    tmp="$(mktemp /tmp/kox-kitty-colors.XXXXXX)" && {
-      printf 'cursor %s\nurl_color %s\nactive_border_color %s\n' "$accent" "$accent" "$accent" > "$tmp"
-      kitty @ --to "$KITTY_SOCKET" set-colors --all "$tmp" >/dev/null 2>&1 || true
-      rm -f "$tmp"
-    }
-  fi
+  # 4. Foot: accent cursor + URL colors in foot.ini (snapshot-restored
+  # on revert; the commit path applies the same rewrite via apply_spec).
+  foot_set_accent "$accent" || true
 
   # 5. Wallpaper: skipped in preview (commit tier, D3).
 

@@ -88,10 +88,10 @@ export STUBLOG="$WORK/stub.log"
 seed_home() { # $1=home
   local H="$1"
   rm -rf "$H"
-  mkdir -p "$H/.config/waybar" "$H/.config/kitty" "$H/.config/hypr" \
+  mkdir -p "$H/.config/waybar" "$H/.config/foot" "$H/.config/hypr" \
     "$H/.config/kox/pickers" "$H/.local/bin" "$H/Pictures/Wallpapers"
   printf 'old waybar style\n' > "$H/.config/waybar/style.css"
-  cp -p "$TPL/.config/kitty/kitty.conf" "$H/.config/kitty/kitty.conf"
+  cp -p "$TPL/.config/foot/foot.ini" "$H/.config/foot/foot.ini"
   printf '#!/bin/sh\necho old-kox\n' > "$H/.local/bin/kox"
   printf 'return { browser = "firefox" }\n' > "$H/.config/hypr/defaults.lua"
   printf 'tokyonight\n' > "$H/.config/kox/pickers/theme"

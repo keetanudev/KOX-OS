@@ -669,7 +669,7 @@ cmd_theme() {
     local src dest
 
     # No name: open the visual theme picker (kox-pickers family; Quickshell
-    # coverflow with a fuzzel fallback, applies waybar/fuzzel/mako/kitty).
+    # coverflow with a fuzzel fallback, applies waybar/fuzzel/mako/foot).
     if [[ -z $name ]]; then
         cmd_picker kox-theme
     fi
@@ -805,7 +805,7 @@ cmd_default() {
         printf '%s' "${value:-$fallback}"
     }
     browser=$(read_default browser firefox)
-    terminal=$(read_default terminal kitty)
+    terminal=$(read_default terminal foot)
     file_manager=$(read_default fileManager nautilus)
     editor=$(read_default editor micro)
     case $role in

@@ -136,21 +136,7 @@ end
 --     size   = "520 680",
 -- })
 
------------------------
----- TERMINALS    -----
------------------------
--- Belt-and-suspenders for the kitty state-restore bug (kitty #10442):
--- Hyprland reports tiled windows as "maximized"; kitty's remember_window_size
--- saves that on exit and requests it back at the next launch, so every new
--- kitty opened fullscreen over the whole workspace. kitty.conf now sets
--- remember_window_size no (root cause); this rule additionally zeroes the
--- fullscreen state kitty asks for at open, whatever it remembered.
--- Static rule (evaluated once at open): manual Super+F fullscreen still works.
-hl.window_rule({
-    name             = "kitty-no-restore-fullscreen",
-    match            = { class = "kitty" },
-    fullscreen_state = "0 0",
-})
+-- (No per-terminal window rules: the default terminal is now foot.)
 
 -- NOTE: static effects are evaluated once when the window is opened and
 -- match on initialTitle/initialClass. A login page that changes its <title>

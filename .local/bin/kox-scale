@@ -11,7 +11,7 @@
 #     keywords, no setcursor, no env pushes. Monitor scale stays in
 #     monitors.lua; a scale change here is invisible to the compositor.
 #   - No fractional toolkit factors on busy surfaces: Waybar and the panel
-#     scale through integer px CSS (pango glyph-cache fast path); kitty and
+#     scale through integer px CSS (pango glyph-cache fast path); foot and
 #     fuzzel scale through their own native font settings. The only
 #     fractional factor left is the generic-GTK text-scaling-factor, and it
 #     is read-first so it is written only when it actually changes.
@@ -32,9 +32,8 @@
 #              the desktop); bar-height change -> one process restart.
 #   kox-panel  ~/.config/kox-panel/scale.css + SIGHUP -> warm CSS-provider
 #              swap (the daemon already implements the SIGHUP handler).
-#   Kitty      font_size in kitty.conf + live `kitty @ set-font-size` over
-#              the remote-control socket (best effort; needs a kitty that
-#              was started with allow_remote_control, see kitty.conf).
+#   Foot       font size in foot.ini (next launch; foot has no runtime
+#              font-size IPC, so running terminals pick it up on restart).
 #   Fuzzel     :size= in fuzzel.ini; fuzzel re-reads its config at every
 #              launch, so the next invocation simply uses it.
 #   Mako       font size in config + `makoctl reload` when it changed.
@@ -55,16 +54,15 @@ WAYBAR_STYLE="$WAYBAR_DIR/style.css"
 WAYBAR_SCALE="$WAYBAR_DIR/theme-scale.css"
 WAYBAR_CONFIG="$WAYBAR_DIR/config.jsonc"
 PANEL_SCALE="$HOME/.config/kox-panel/scale.css"
-KITTY_CONFIG="$HOME/.config/kitty/kitty.conf"
+FOOT_CONFIG="$HOME/.config/foot/foot.ini"
 FUZZEL_CONFIG="$HOME/.config/fuzzel/fuzzel.ini"
 MAKO_CONFIG="$HOME/.config/mako/config"
-KITTY_SOCKET="unix:@kox-kitty"
 
 MIN_SCALE=9
 MAX_SCALE=20
 REFERENCE_SCALE=11          # the KOX baseline = current pixel values
 WAYBAR_HEIGHT_REF=26
-KITTY_PT_REF=9              # font_size in kitty.conf
+FOOT_PT_REF=10              # font size in foot.ini (9pt at shipped scale 10)
 FUZZEL_REF=13               # :size= in fuzzel.ini
 MAKO_REF=11                 # trailing size in mako font=
 # panel class : reference px (from the panel's built-in CSS)
@@ -91,8 +89,8 @@ round_ref() {  # round(ref * scale / 11); 11 is odd so integer math is exact
     echo $(( ($1 * $2 + 5) / REFERENCE_SCALE ))
 }
 
-kitty_target() {  # scale target for kitty: plain reference curve
-    round_ref "$KITTY_PT_REF" "$1"
+foot_target() {  # scale target for foot: plain reference curve
+    round_ref "$FOOT_PT_REF" "$1"
 }
 
 valid_scale() {
@@ -193,35 +191,23 @@ generate_panel_scale() {
     } | write_if_changed "$PANEL_SCALE"
 }
 
-apply_kitty() {
+apply_foot() {
     local scale=$1
-    local target current
-    target="$(kitty_target "$scale").0"
-    current=$(grep -E '^font_size[[:space:]]' "$KITTY_CONFIG" 2>/dev/null |
-        awk '{print $2}')
+    local target current temporary
+    target="$(foot_target "$scale")"
+    [[ -f "$FOOT_CONFIG" ]] || return 1
+    current=$(grep -E '^font[[:space:]]*=' "$FOOT_CONFIG" 2>/dev/null |
+        grep -oE 'size=[0-9.]+' | head -n 1 | cut -d= -f2)
     [[ "$current" == "$target" ]] && return 1
-    [[ -f "$KITTY_CONFIG" ]] || return 1
-    local temporary
-    temporary="$(mktemp "${KITTY_CONFIG}.tmp.XXXXXX")"
-    sed -E "s/^font_size[[:space:]]+[0-9.]+[[:space:]]*\$/font_size $target/" \
-        "$KITTY_CONFIG" > "$temporary"
-    if cmp -s "$temporary" "$KITTY_CONFIG"; then
+    temporary="$(mktemp "${FOOT_CONFIG}.tmp.XXXXXX")" || return 1
+    sed -E "s/^(font[[:space:]]*=.*:size=)[0-9.]+/\1$target/" \
+        "$FOOT_CONFIG" > "$temporary"
+    if cmp -s "$temporary" "$FOOT_CONFIG"; then
         rm -f "$temporary"
         return 1
     fi
-    chmod --reference="$KITTY_CONFIG" "$temporary" 2>/dev/null || true
-    mv -f "$temporary" "$KITTY_CONFIG"
-    # Live leg: best effort. A kitty started before allow_remote_control
-    # existed has no listening socket; fall back to a config-reload signal.
-    if pgrep -x kitty >/dev/null 2>&1; then
-        if kitty @ --to "$KITTY_SOCKET" set-font-size --all "${target%.0}" \
-            >/dev/null 2>&1; then
-            KITTY_LIVE="socket"
-        else
-            kill -USR1 $(pgrep -x kitty | head -n 1) 2>/dev/null || true
-            KITTY_LIVE="config-reload"
-        fi
-    fi
+    chmod --reference="$FOOT_CONFIG" "$temporary" 2>/dev/null || true
+    mv -f "$temporary" "$FOOT_CONFIG"
     return 0
 }
 
@@ -369,8 +355,8 @@ print_current() {
     printf '  Panel:   body %spx, hdr-icon %spx (%s classes)\n' \
         "$(round_ref 11 "$scale")" "$(round_ref 21 "$scale")" \
         "${#PANEL_REFS[@]}"
-    printf '  Kitty:   %spt   Fuzzel: %spt   Mako: %spt\n' \
-        "$(kitty_target "$scale")" \
+    printf '  Foot:    %spt   Fuzzel: %spt   Mako: %spt\n' \
+        "$(foot_target "$scale")" \
         "$(round_ref "$FUZZEL_REF" "$scale")" \
         "$(round_ref "$MAKO_REF" "$scale")"
     printf '  GTK text-scaling-factor: %s (font %s)\n' "$factor" "$font"
@@ -381,9 +367,8 @@ print_current() {
 apply() {
     local scale=$1
     local style_changed=0 css_changed=0 height_changed=0 panel_changed=0
-    local kitty_changed=0 fuzzel_changed=0 mako_changed=0 gtk_changed=0
+    local foot_changed=0 fuzzel_changed=0 mako_changed=0 gtk_changed=0
     local waybar_restart=""
-    KITTY_LIVE=""
 
     # Previously stored scale, captured before state is rewritten below.
     # Empty when no valid state file exists yet — a first-ever set is not a
@@ -401,7 +386,7 @@ apply() {
     generate_waybar_scale "$scale" && css_changed=1
     waybar_height_changed "$scale" && height_changed=1
     generate_panel_scale "$scale" && panel_changed=1
-    apply_kitty "$scale" && kitty_changed=1
+    apply_foot "$scale" && foot_changed=1
     apply_fuzzel "$scale" && fuzzel_changed=1
     apply_mako "$scale" && mako_changed=1
     apply_gtk "$scale" && gtk_changed=1
@@ -430,9 +415,8 @@ apply() {
         reload_panel
         printf 'Panel: scale.css swapped (SIGHUP, warm daemon)\n'
     fi
-    (( kitty_changed )) && printf 'Kitty: font_size %s (%s)\n' \
-        "$(kitty_target "$scale").0" \
-        "${KITTY_LIVE:-config only}"
+    (( foot_changed )) && printf 'Foot: font size %spt (next launch)\n' \
+        "$(foot_target "$scale")"
     (( fuzzel_changed )) && printf 'Fuzzel: size %s (next launch)\n' \
         "$(round_ref "$FUZZEL_REF" "$scale")"
     (( mako_changed )) && printf 'Mako: size %s (reloaded)\n' \
@@ -440,7 +424,7 @@ apply() {
     (( gtk_changed )) && printf 'GTK: text-scaling-factor %s\n' "$GTK_FACTOR"
 
     if (( style_changed + css_changed + height_changed + panel_changed +
-          kitty_changed + fuzzel_changed + mako_changed + gtk_changed == 0 )); then
+          foot_changed + fuzzel_changed + mako_changed + gtk_changed == 0 )); then
         printf 'UI scale %s: already applied - no files touched, no signals\n' "$scale"
     fi
     local total legs
@@ -453,7 +437,7 @@ apply() {
     (( css_changed    )) && legs="$legs waybar-css"
     (( height_changed )) && legs="$legs waybar-height"
     (( panel_changed  )) && legs="$legs panel"
-    (( kitty_changed  )) && legs="$legs kitty"
+    (( foot_changed   )) && legs="$legs foot"
     (( fuzzel_changed )) && legs="$legs fuzzel"
     (( mako_changed   )) && legs="$legs mako"
     (( gtk_changed    )) && legs="$legs gtk"

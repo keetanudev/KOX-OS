@@ -55,7 +55,7 @@ Target: a fast, self-contained, fresh-installable desktop. Idle RAM budget: **�
 | Kernel | `linux-lts` 6.18.64-1-lts |
 | Compositor | Hyprland 0.57.2 (Lua config) |
 | Bar | Waybar 0.16.0 |
-| Terminal | kitty 0.50.0 |
+| Terminal | foot 1.29.0 |
 | Shell UI | Quickshell 0.3.2 |
 | Current theme | `tokyonight` |
 | Current accent | `#7aa2f7` (border state `7aa2f7ee`) |
@@ -119,7 +119,7 @@ KOX-OS/
 │   │   ├── hyprpaper.conf        portable wallpaper config
 │   │   ├── hyprlock.conf         fallback lockscreen
 │   │   └── hypridle.conf         idle rules: dim / lock / suspend
-│   ├── kitty/kitty.conf          terminal; font_size owned by kox-scale
+│   ├── foot/foot.ini             terminal; font size owned by kox-scale
 │   ├── kox-panel/scale.css       generated panel scale
 │   ├── kox-pickers/              coverflow QML
 │   ├── mako/config               notifications
@@ -157,7 +157,7 @@ The `cachy-*` scripts are the inherited rice command surface. Keep them working;
 
 `hyprland.lua` is the entrypoint. It **must** keep this order:
 
-1. Register the rescue bind `SUPER + SHIFT + ESCAPE` → `kox-terminal` **before any module loads**, via `pcall(hl.bind, ...)`. `kox-terminal` reads `defaults.lua` and falls back to kitty/foot/alacritty, so the rescue path survives a partially broken config.
+1. Register the rescue bind `SUPER + SHIFT + ESCAPE` → `kox-terminal` **before any module loads**, via `pcall(hl.bind, ...)`. `kox-terminal` reads `defaults.lua` and falls back to foot/alacritty, so the rescue path survives a partially broken config.
 2. Load modules in order with `pcall(require, ...)`:
    `monitors`, `input`, `looknfeel`, `bindings`, `autostart`, `rules`.
 3. Remove the rescue bind **only if every module loaded and `KOX_BINDINGS_REGISTERED > 0`**.
@@ -209,7 +209,7 @@ Lua API notes:
 - Curve: `round(ref × scale / 11)`. Scale 11 reproduces the reference look.
 - Consumers and reference values:
   - Waybar font `11`, bar height `26`
-  - kitty `9pt`
+  - foot `10pt` reference (9pt at the shipped scale 10)
   - fuzzel `13`
   - mako `11`
   - `kox-panel` classes from `PANEL_REFS`
@@ -217,11 +217,11 @@ Lua API notes:
   - `~/.config/waybar/theme-scale.css`
   - `height` in `~/.config/waybar/config.jsonc`
   - `~/.config/kox-panel/scale.css`
-  - `font_size` in `kitty.conf`
+  - `font_size=` in `foot.ini`
   - fuzzel size
   - mako font size
   - GTK `text-scaling-factor` via gsettings
-- Live apply: Waybar `SIGUSR2`, panel `SIGHUP`, kitty remote socket `unix:@kox-kitty` (fallback `SIGUSR1`), gsettings.
+- Live apply: Waybar `SIGUSR2`, panel `SIGHUP`, gsettings. Foot picks up font size on next launch (foot has no runtime font-size IPC).
 - `kox-scale apply` runs at every session start. On a normal boot it is a byte-level no-op. Its verdict goes to `$XDG_RUNTIME_DIR/kox-scale-boot.log`.
 - The installer seeds `10` only when the state file is missing. Never overwrite a user’s chosen scale on update.
 
@@ -263,7 +263,7 @@ Coverflow:
 1. Waybar accent (`theme-accent.css` + `SIGUSR2`)
 2. Fuzzel prompt/selection
 3. Mako border (`makoctl reload`)
-4. Kitty managed color block + live `kitty @ set-colors`
+4. Foot accent: `cursor` + `urls` in `[colors-dark]` of `foot.ini`
 5. Wallpaper via `kox-wallpaper --set` — **skipped in `--restore` mode**
 6. Hyprland border (`theme-border` + `hyprctl eval`)
 7. GTK theme + color scheme (gsettings + `gtk-3.0/4.0/settings.ini`)
@@ -321,7 +321,7 @@ Direct accent-only palettes (`kox theme blue`, `kox theme pink`) use `themes/<na
 6. Post-deploy `hyprctl reload` + `hyprctl configerrors` check
 7. Deploy wallpapers without clobbering user files
 8. Mark scripts executable
-9. Clear stale kitty `main.json`
+9. Migrate legacy kitty default/config/cache to foot
 10. Restore saved theme, wallpaper and cursor
 11. Configure `~/.bash_profile` (PATH + guarded TTY1 `start-hyprland`)
 12. Enable the distro's services (OpenRC runlevels or systemd units); disable `connmand` if present; set BlueZ `AutoEnable=true`
@@ -384,7 +384,7 @@ Never replace this with a naive copy. The Emergency Mode incident on 2026-11-22 
 | `~/.config/waybar/theme-accent.css` | `kox-theme` | generated `@define-color accent_color` |
 | `~/.config/waybar/theme-scale.css` | `kox-scale` | generated scale CSS |
 | `~/.config/kox-panel/scale.css` | `kox-scale` | generated panel scale CSS |
-| `~/.config/kitty/kitty.conf` | `kox-theme` | managed `# BEGIN KOX theme` block |
+| `~/.config/foot/foot.ini` | `kox-theme` / `kox-scale` | accent `cursor` + `urls`; `font=` size |
 | `~/.config/gtk-3.0/settings.ini`, `gtk-4.0/settings.ini` | `kox-theme` | GTK theme + dark flag |
 | `$XDG_RUNTIME_DIR/kox-bt-state.json` | `kox-bt-watcher` | shared Bluetooth state |
 | `/tmp/kox-waybar.log` | `kox-waybar-autostart` | bar boot timeline |
@@ -431,7 +431,7 @@ KOX_ASSUME_DEFAULTS=1 bash install.sh
 
 - `~/.config/hypr/hyprpaper.conf` stores an **absolute** wallpaper path on a live machine. The repo ships `~/Pictures/Wallpapers/...`. This is intentional; do not “sync” it back.
 - `~/.config/kox/*`, picker state, GTK settings, cursor state and `~/.config-backup-*` are live-only.
-- Generated CSS and `kitty.conf` may contain live values from `kox-scale` / `kox-theme`.
+- Generated CSS and `foot.ini` may contain live values from `kox-scale` / `kox-theme`.
 
 ### Cross-machine ownership
 
@@ -505,7 +505,7 @@ kox cursor
 kox lock          # or KOX_LOCK_DRY=1 quickshell -p ~/.config/quickshell/lock.qml
 ```
 
-Confirm: one Waybar bar, Wi-Fi/Bluetooth panels, kitty opens normally, coverflow thumbnails, accent intact.
+Confirm: one Waybar bar, Wi-Fi/Bluetooth panels, foot opens normally, coverflow thumbnails, accent intact.
 
 ### No-leakage check
 
@@ -525,7 +525,7 @@ A successful `hyprctl reload` is not proof that the desktop looks right. If you 
 
 ### Rescue terminal
 
-`SUPER + SHIFT + ESCAPE` opens kitty from the first line of `hyprland.lua`, before modules load. It is removed only when the normal keymap registers. If a config load fails, this bind should still work.
+`SUPER + SHIFT + ESCAPE` opens foot via `kox-terminal` from the first line of `hyprland.lua`, before modules load. It is removed only when the normal keymap registers. If a config load fails, this bind should still work.
 
 ### If the session is unusable
 
@@ -575,10 +575,10 @@ pgrep -a waybar
 
 The guard and `kox-scale` share a lock. Do not kill the guard or bypass the lock; fix the race instead.
 
-### Kitty opens fullscreen
+### Terminal opens fullscreen
 
-- `kitty.conf` must contain `remember_window_size no`.
-- Remove the stale cache: `rm -f ~/.cache/kitty/main.json`.
+- K.OX's default terminal is foot; `foot/foot.ini` ships with the K.OX style (Tokyo Night palette, JetBrains Mono Nerd Font, block cursor, 95% opacity).
+- Legacy `~/.config/kitty` / `~/.cache/kitty` directories are removed by the installer once kitty is no longer installed.
 
 ### Wi-Fi / Bluetooth
 
@@ -617,7 +617,7 @@ Current baseline (verify with `git log`):
   - `9ebea09` … `74c877f` — panel/widget polish: Material icons, hover fills, accent resolution, ghost-hover fix
   - `2408f6b` — Preserve saved wallpaper during theme restore
 - The NVMe repo was clean at the migration baseline; the NVMe is unmounted and ready to boot.
-- Live code matches the repo. The only live differences are the five appearance-generated files (fuzzel, hyprpaper, kitty, mako, theme-accent) that carry the current theme.
+- Live code matches the repo. The only live differences are the five appearance-generated files (fuzzel, hyprpaper, foot, mako, theme-accent) that carry the current theme.
 - NVMe appearance: `tokyonight`, accent `#7aa2f7`, wallpaper `dark-batman-noir.jpg`, cursor `macOS-White`, `ui-scale=10`.
 - Ndot lockscreen fonts are installed at `~/.local/share/fonts/ndot/` and visible to fontconfig.
 - SATA is being wiped for Arch. Its K.OX state, legacy scripts and editor history are archived under `~/Documents/KOX-OS/`.
@@ -634,7 +634,7 @@ Then confirm:
 
 1. Exactly one Waybar bar.
 2. Wi-Fi and Bluetooth work from the bar panels.
-3. `kitty` opens tiled/normal, not fullscreen.
+3. `foot` opens tiled/normal with the K.OX style.
 4. `kox theme` opens the coverflow picker with `tokyonight` active.
 5. `kox wallpaper` opens the coverflow picker with thumbnails.
 6. `kox update` completes without Emergency Mode and preserves `tokyonight`, wallpaper `dark-batman-noir.jpg`, cursor `macOS-White` and scale `10`.

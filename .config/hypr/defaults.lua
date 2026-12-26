@@ -1,7 +1,7 @@
 -- User-selected XDG application defaults. `kox default` owns updates.
 return {
     browser = "firefox",
-    terminal = "kitty",
+    terminal = "foot",
     fileManager = "nautilus",
     editor = "micro",
 }

@@ -118,7 +118,7 @@ PACKAGES_COMMON=(
 
     # Desktop shell
     waybar
-    kitty
+    foot
     firefox
     fuzzel
     mako
@@ -663,7 +663,7 @@ install_packages() {
     step "Installing the K.OX stack"
 
     info "Compositor: Hyprland, portals and XWayland"
-    info "Shell: Waybar, Quickshell, kitty, fuzzel and mako"
+    info "Shell: Waybar, Quickshell, foot, fuzzel and mako"
     info "Services: PipeWire, NetworkManager, BlueZ and power-profiles-daemon"
     info "Installing ${#PACKAGES[@]} packages. This can take a while ..."
 
@@ -678,7 +678,7 @@ install_packages() {
     # warn loudly instead of failing the whole install for one app.
     local required
     local missing=()
-    for required in kitty nautilus firefox fuzzel waybar hyprland quickshell; do
+    for required in foot nautilus firefox fuzzel waybar hyprland quickshell; do
         if ! command -v "$required" >/dev/null 2>&1; then
             missing+=("$required")
         fi
@@ -686,7 +686,7 @@ install_packages() {
     if (( ${#missing[@]} > 0 )); then
         warn "The following apps are missing after installation: ${missing[*]}. Install them with 'sudo pacman -S ${missing[*]}' or pick a different repo, then re-run install.sh."
     else
-        ok "Core applications verified: kitty nautilus firefox fuzzel waybar hyprland quickshell"
+        ok "Core applications verified: foot nautilus firefox fuzzel waybar hyprland quickshell"
     fi
 
     # These three are session-critical: dbus owns the bus, and the portals are
@@ -888,7 +888,7 @@ reload_hyprland_if_running() {
     if [[ -n "${errors//[[:space:]]/}" ]]; then
         warn "Hyprland reported configuration errors after deployment:"
         printf '%s\n' "$errors" | sed 's/^/         /' >&2
-        warn "If the session is unusable, SUPER + SHIFT + ESCAPE opens a rescue kitty terminal."
+        warn "If the session is unusable, SUPER + SHIFT + ESCAPE opens a rescue foot terminal."
     else
         ok "Hyprland reloaded with a clean configuration."
     fi
@@ -930,7 +930,7 @@ deploy_dotfiles() {
     fi
 
     # The shipped dotfiles are authored at UI scale 10 (Waybar height 24,
-    # theme-scale.css 10px, kitty 8pt, fuzzel 12, mako 10). Seed the scale
+    # theme-scale.css 10px, foot 9pt, fuzzel 12, mako 10). Seed the scale
     # state on first install so the first boot's `kox-scale apply` is a
     # byte-level no-op; on updates this file is live-only, so a user's
     # chosen scale is preserved.
@@ -1230,14 +1230,27 @@ make_scripts_executable() {
     ok "$count script(s) marked executable (including kox-pickers/ and kox-widgets/ when present)."
 }
 
-clear_stale_kitty_cache() {
-    # Kitty stores the last OS-window state here. A pre-fix cache says
-    # "maximized", which made new terminals open fullscreen even after
-    # remember_window_size was disabled. It is pure cache: safe to drop.
-    local cache="$TARGET_HOME/.cache/kitty/main.json"
-    if [[ -f "$cache" ]]; then
-        rm -f -- "$cache"
-        info "Cleared kitty's stale window-state cache."
+migrate_legacy_kitty() {
+    # K.OX now ships foot as the default terminal. Existing installs may
+    # still carry a saved terminal=kitty choice, the old kitty config, or
+    # its window-state cache. Preserve every other user default.
+    local defaults="$TARGET_HOME/.config/hypr/defaults.lua"
+    if [[ -f "$defaults" ]] && grep -qE '^[[:space:]]*terminal[[:space:]]*=[[:space:]]*"kitty"' "$defaults"; then
+        if sed -i -E 's/^([[:space:]]*terminal[[:space:]]*=[[:space:]]*)"kitty"/\1"foot"/' "$defaults"; then
+            info "Default terminal switched from kitty to foot."
+        fi
+    fi
+    # Only retire the old KOX kitty config/cache once the kitty package is
+    # actually gone, so an existing user terminal is never broken mid-way.
+    if ! command -v kitty >/dev/null 2>&1; then
+        if [[ -f "$TARGET_HOME/.config/kitty/kitty.conf" ]]; then
+            rm -rf -- "$TARGET_HOME/.config/kitty"
+            info "Removed legacy kitty config (kitty is no longer installed)."
+        fi
+        if [[ -d "$TARGET_HOME/.cache/kitty" ]]; then
+            rm -rf -- "$TARGET_HOME/.cache/kitty"
+            info "Removed legacy kitty cache."
+        fi
     fi
 }
 
@@ -1313,7 +1326,7 @@ verify_deploy() {
 
     local failed=0
     local qml="$TARGET_HOME/.config/kox-pickers/kox-coverflow.qml"
-    local kitty="$TARGET_HOME/.config/kitty/kitty.conf"
+    local foot="$TARGET_HOME/.config/foot/foot.ini"
     local paper="$TARGET_HOME/.config/hypr/hyprpaper.conf"
     local theme_script="$TARGET_HOME/.local/bin/kox-pickers/kox-theme"
 
@@ -1324,10 +1337,11 @@ verify_deploy() {
         failed=1
     fi
 
-    if grep -qE '^[[:space:]]*remember_window_size[[:space:]]+no' "$kitty" 2>/dev/null; then
-        ok "Kitty will not restore a maximized window."
+    if grep -qE '^[[:space:]]*\[main\][[:space:]]*$' "$foot" 2>/dev/null &&
+       grep -qE '^[[:space:]]*font[[:space:]]*=.*:size=[0-9]' "$foot" 2>/dev/null; then
+        ok "Foot terminal config is installed with a sized font."
     else
-        warn "kitty.conf does not disable remembered window size; kitty may open fullscreen."
+        warn "foot.ini is missing or has no sized [main] font."
         failed=1
     fi
 
@@ -2345,7 +2359,7 @@ main() {
     deploy_bar_styles
     install_ndot_font
     make_scripts_executable
-    clear_stale_kitty_cache
+    migrate_legacy_kitty
     restore_user_choices
     configure_shell
     setup_services

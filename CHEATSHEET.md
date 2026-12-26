@@ -124,6 +124,6 @@ Run `kox help` for the short built-in version. `k-ox` is a symlink alias for `ko
 - **Scale the UI:** `kox scale 12` (range 9–20); `kox scale reset` returns to the reference look.
 - **Lock or leave:** `SUPER + CTRL + L` or `kox lock`; `kox suspend` locks first and then suspends.
 - **Use the clipboard:** `SUPER + V` opens the history, or run `kox clipboard`.
-- **Pick your apps:** `kox default browser firefox`, `kox default terminal kitty`, `kox default editor micro`.
+- **Pick your apps:** `kox default browser firefox`, `kox default terminal foot`, `kox default editor micro`.
 - **Tune idle behaviour:** `kox idle` to inspect, `kox idle lock 5` to lock after 5 minutes.
 - **Check the desktop:** `kox doctor` reports PipeWire, Bluetooth, Waybar and sudo/doas in one pass.

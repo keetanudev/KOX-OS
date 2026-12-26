@@ -3,20 +3,20 @@
 Reference: `omacom/omarchy` branch `quattro` — `manual/07-hotkeys.md`,
 `manual/04-navigation.md`, `default/hypr/bindings/*.lua`. Status: **exact** =
 same keys + same effect · **approx** = same keys, stock-tool substitute ·
-**omitted** = not bound, reason given. Terminal = kitty, browser = brave-origin.
+**omitted** = not bound, reason given. Terminal = foot, browser = brave-origin.
 
 ## Launching apps
 
 | Omarchy (Quattro) | CachyOS | Command | Status |
 |---|---|---|---|
-| Super+Return → terminal | Super+Return → kitty | `kitty` | exact |
+| Super+Return → terminal | Super+Return → foot | `foot` | exact |
 | Super+Shift+Return → browser | Super+Shift+Return → Brave | `brave-origin` | exact |
 | Super+Shift+F → files | Super+Shift+F → Nautilus | `nautilus --new-window` | exact |
-| Super+Shift+Alt+F → files in term cwd | Super+Shift+Alt+F → Nautilus in kitty/alacritty cwd, else $HOME | `cachy-nautilus-cwd` | approx |
+| Super+Shift+Alt+F → files in term cwd | Super+Shift+Alt+F → Nautilus in foot/alacritty cwd, else $HOME | `cachy-nautilus-cwd` | approx |
 | Super+Shift+B → browser | Super+Shift+B → Brave | `brave-origin` | exact |
 | Super+Shift+Alt+B → private | Super+Shift+Alt+B → incognito | `brave-origin --incognito` | exact |
-| Super+Shift+N → Neovim | Super+Shift+N → micro | `kitty -e micro` | approx |
-| Super+Ctrl+T → activity | Super+Ctrl+T → btop | `kitty -e btop` | approx |
+| Super+Shift+N → Neovim | Super+Shift+N → micro | `foot -e micro` | approx |
+| Super+Ctrl+T → activity | Super+Ctrl+T → btop | `foot -e btop` | approx |
 | Tmux/Herdr/Spotify/Docker/Signal/Obsidian/1Password/webapps | — | — | omitted (apps not installed; out of scope by design) |
 
 ## Menus / system
@@ -25,7 +25,7 @@ same keys + same effect · **approx** = same keys, stock-tool substitute ·
 |---|---|---|---|
 | Super+Space → Omarchy menu | Super+Space → fuzzel | `cachy-launcher` | approx |
 | Super+Escape → system menu | Super+Escape → powermenu | `cachy-powermenu` (lock/suspend/reboot/poweroff/logout) | approx |
-| Super+K → keybindings | Super+K → this file in pager | `kitty -e less ~/OMARCHY_HOTKEY_MAPPING.md` | approx |
+| Super+K → keybindings | Super+K → this file in pager | `foot -e less ~/OMARCHY_HOTKEY_MAPPING.md` | approx |
 | Super+Ctrl+L → lock | Super+Ctrl+L → session lock (no locker UI) | `loginctl lock-session` | approx |
 | Super+Ctrl+Q / XF86Calculator → calc | — | — | omitted (no calculator installed) |
 | Super+Ctrl+Shift+Space → theme menu | same | `cachy-theme` (GTK + border + waybar accent + wallpaper, live) | approx |
