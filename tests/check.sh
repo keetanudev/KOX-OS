@@ -91,6 +91,11 @@ policy_for() { # policy_for <row> -> severity cell for $CONTEXT
         doctor:17-lock)                 printf 'FAIL\n' ;;
         doctor:18-pipewire-privileges)  printf 'FAIL\n' ;;
         doctor:19-plymouth)             printf 'INFO\n' ;;  # arch-only, report-only
+        doctor:20-sudo-safety)          printf 'FAIL\n' ;;  # v2.1 Phase 2 (C13)
+        update:20-sudo-safety)   printf 'INFO\n' ;;  # v2.1 Phase 2 policy
+        installer:20-sudo-safety) printf 'INFO\n' ;;
+        rollback:20-sudo-safety)  printf 'INFO\n' ;;
+        dry-run:20-sudo-safety)   printf 'SKIP\n' ;;
         update:19-plymouth)    printf 'SKIP\n' ;;
         installer:19-plymouth) printf 'INFO\n' ;;
         rollback:19-plymouth)  printf 'SKIP\n' ;;
@@ -108,7 +113,7 @@ ROWS=(
     05-one-waybar 06-panel-daemon 07-mako-alive 08-bluetooth
     09-scale-consistency 10-theme-consistency 11-wallpaper 12-bar
     13-cursor 14-services-enabled 15-bluez-polkit 16-kitty-guard
-    17-lock 18-pipewire-privileges 19-plymouth
+    17-lock 18-pipewire-privileges 19-plymouth 20-sudo-safety
 )
 
 review_stub() { # Phase 0 stubs: named now, implemented in their phases.
@@ -658,6 +663,63 @@ row_plymouth() { # 19-plymouth — arch-port only (Phase 7b); INFO-tier row
     return 0
 }
 
+row_sudo_safety() { # 20-sudo-safety — v2.1 Phase 2 (C12/C13)
+    # NEVER invokes sudo in any form (C13). Inspects the kox-sudo state
+    # files, the loop PID's liveness, the Wayland socket marker, and
+    # the D2 drop-in (visudo -c is a read-only syntax check of one file).
+    # FAIL: orphan loop / stale state vs live loop, or invalid drop-in.
+    # WARN: drop-in missing (D2 not yet applied by the human).
+    # Fixture seams: KOX_SUDO_STATE_DIR, KOX_SUDO_WAYLAND_SOCKET,
+    # KOX_SUDO_DROPIN_FILE.
+    local dir="${KOX_SUDO_STATE_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kox}"
+    local state="$dir/sudo.state" pidfile="$dir/sudo-loop.pid"
+    local dropin="${KOX_SUDO_DROPIN_FILE:-/etc/sudoers.d/kox-timestamp-global}"
+    local sock="${KOX_SUDO_WAYLAND_SOCKET:-}"
+    if [[ -z "$sock" && -n "${WAYLAND_DISPLAY:-}" ]]; then
+        sock="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/$WAYLAND_DISPLAY"
+    fi
+    ROW_RESULT=""
+    ROW_MSG=""
+    local fail="" warn=""
+
+    # (c) D2 drop-in presence + validity (read-only).
+    if [[ -e "$dropin" ]]; then
+        if command -v visudo >/dev/null 2>&1; then
+            visudo -cf "$dropin" >/dev/null 2>&1 || fail="$fail dropin-invalid"
+        fi
+    else
+        warn="$warn dropin-missing(D2-not-applied)"
+    fi
+
+    # (a)+(b) state/liveness consistency.
+    local pid=""
+    [[ -r "$pidfile" ]] && pid="$(cat "$pidfile" 2>/dev/null)"
+    [[ "$pid" =~ ^[0-9]+$ ]] || pid=""
+    local pid_alive=0
+    [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null && pid_alive=1
+    if [[ -e "$state" && $pid_alive -eq 0 ]]; then
+        fail="$fail stale-state-no-live-loop"
+    fi
+    if [[ ! -e "$state" && $pid_alive -eq 1 ]]; then
+        fail="$fail orphan-loop-no-state"
+    fi
+    if [[ $pid_alive -eq 1 && -n "$sock" && ! -S "$sock" ]]; then
+        fail="$fail loop-without-session-marker"
+    fi
+
+    if [[ -n "$fail" ]]; then
+        ROW_RESULT="FAIL"
+        ROW_MSG="sudo-safety:$fail (state=$state pid=${pid:-none} dropin=$dropin; sudo never invoked, C13)"
+    elif [[ -n "$warn" ]]; then
+        ROW_RESULT="WARN"
+        ROW_MSG="sudo-safety:$warn (otherwise consistent; sudo never invoked, C13)"
+    else
+        ROW_RESULT="PASS"
+        ROW_MSG="sudo state/loop consistent; D2 drop-in present+valid (sudo never invoked, C13)"
+    fi
+    return 0
+}
+
 run_row() { # run_row <row-name> — run one row, apply policy, print, count
     local row="$1"
     ROW_RESULT=""
@@ -666,6 +728,7 @@ run_row() { # run_row <row-name> — run one row, apply policy, print, count
         04-binds) row_binds ;;
         17-lock)  row_lock ;;
         19-plymouth) row_plymouth ;;
+        20-sudo-safety) row_sudo_safety ;;
         *)        ROW_RESULT="SKIP"; ROW_MSG="not implemented in Phase 2" ;;
     esac
     local sev eff="$ROW_RESULT"
@@ -739,7 +802,7 @@ main() {
     done
 
     printf 'check.sh: context=%s\n' "$CONTEXT"
-    printf 'check.sh: Phase 2 health runner (18 rows) + Phase 1 motion contract checks\n'
+    printf 'check.sh: Phase 2 health runner (20 rows incl. 19-plymouth, 20-sudo-safety) + Phase 1 motion contract checks\n'
 
     local row
     for row in "${ROWS[@]}"; do

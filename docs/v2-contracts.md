@@ -393,6 +393,13 @@ human timescales.
 
 ## C18. Caffeine state and mechanism
 
+**C13 satisfaction note (v2.1 Phase 2, on `arch-port`):** implemented —
+`kox doctor`'s `check_privileges` no longer invokes sudo/doas, and
+`tests/check.sh` row `20-sudo-safety` inspects files/processes only
+(`visudo -cf` on the single drop-in file is the sole external call).
+Verified by `tests/sudo-fixtures.sh` doctor scenarios (missing
+drop-in WARN, valid PASS, stale-state FAIL, dry-run SKIP).
+
 contract:caffeine-state — `kox-caffeine` is the sole writer of the
 caffeine state file (`$XDG_RUNTIME_DIR/kox/caffeine.state`:
 `off|on` + since-epoch; ownership O-8); waybar's `custom/caffeine`

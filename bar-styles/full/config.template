@@ -19,7 +19,7 @@
 
     "modules-left": ["hyprland/workspaces", "custom/bluetooth#ghost", "custom/wifi#ghost", "pulseaudio#ghost", "custom/battery#ghost"],
     "modules-center": ["clock"],
-    "modules-right": ["custom/wifi", "custom/bluetooth", "pulseaudio", "custom/battery", "custom/power", "custom/recording", "hyprland/workspaces#ghost"],
+    "modules-right": ["custom/wifi", "custom/bluetooth", "pulseaudio", "custom/battery", "custom/power", "custom/sudo-timer", "custom/recording", "hyprland/workspaces#ghost"],
 
     "hyprland/workspaces": {
         "persistent-workspaces": {"*": 3}
@@ -102,6 +102,19 @@
     "custom/power": {
         "format": "",
         "on-click": "~/.local/bin/cachy-powermenu"
+    },
+
+    // kox-sudo warm-timestamp widget (v2.1 Phase 2): signal-refreshed
+    // (SIGRTMIN+9 via kox-sudo), never polling (C17). Left-click opens
+    // the duration picker; right-click disarms immediately.
+    "custom/sudo-timer": {
+        "exec": "~/.local/bin/kox-sudo status --json",
+        "return-type": "json",
+        "interval": "once",
+        "signal": 9,
+        "on-click": "~/.local/bin/kox-sudo picker",
+        "on-click-right": "~/.local/bin/kox-sudo disarm",
+        "tooltip": true
     },
 
     // kox-record indicator: kox-record-status prints JSON only while

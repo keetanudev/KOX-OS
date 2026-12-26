@@ -237,6 +237,12 @@ safe_bind(mainMod .. " + CTRL + SHIFT + B", hl.dsp.exec_cmd("kox bar"))
 -- Wired 2026-11-12; previous bind was `cachy-lock` (Ryoku orbital, whose
 -- bundle no longer exists), before that plain `hyprlock`.
 safe_bind(mainMod .. " + CTRL + L", hl.dsp.exec_cmd("kox-lock"))
+-- kox-sudo warm timestamp (v2.1 Phase 2): Ctrl+S opens the duration
+-- picker; Ctrl+Shift+S re-locks immediately. Absolute paths via $HOME,
+-- same cold-boot PATH rationale as the clipboard picker above.
+local sudo_tool = home .. "/.local/bin/kox-sudo"
+safe_bind(mainMod .. " + CTRL + S", hl.dsp.exec_cmd(sudo_tool .. " picker"))
+safe_bind(mainMod .. " + CTRL + SHIFT + S", hl.dsp.exec_cmd(sudo_tool .. " disarm"))
 -- Zoom in/out (same idea as Omarchy cursor zoom)
 if hl.get_config then
   safe_bind(mainMod .. " + CTRL + Z", function()

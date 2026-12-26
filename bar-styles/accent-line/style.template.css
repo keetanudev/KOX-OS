@@ -251,6 +251,34 @@ window#waybar > box {
     animation: kox-recording-pulse 1s ease-in-out infinite alternate;
 }
 
+
+/* Sudo warm-timer (custom/sudo-timer, v2.1 Phase 2). Classes come from
+   `kox-sudo status --json`: armed/session = accent (active), low =
+   #ff5555 (the recording-indicator warning red, <2 min left), off =
+   empty + unpadded so the module vanishes. Existing palette only. */
+#custom-sudo-timer.armed, #custom-sudo-timer.session {
+    color: @accent_color;
+    background-color: alpha(@accent_color, 0.12);
+    border: 1px solid alpha(@accent_color, 0.35);
+    border-radius: 8px;
+    margin: 2px 0;
+    padding: 0 8px;
+}
+#custom-sudo-timer.low {
+    color: #ff5555;
+    background-color: rgba(255, 85, 85, 0.15);
+    border: 1px solid rgba(255, 85, 85, 0.35);
+    border-radius: 8px;
+    margin: 2px 0;
+    padding: 0 8px;
+}
+#custom-sudo-timer.off {
+    padding: 0;
+    margin: 0;
+    border: none;
+    background: transparent;
+}
+
 @keyframes kox-recording-pulse {
     from {
         opacity: 1;
