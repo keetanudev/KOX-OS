@@ -65,6 +65,7 @@ surfaces in the system, both grandfathered and frozen in scope.
 | O-10 | Per-operation progress logs `$XDG_RUNTIME_DIR/kox/<op>.log` (install/update/menu-launched ops) | **kox-menu** (the launcher that spawned the op) | Phases 4–5: created at op launch, appended by the op's stdout/stderr; mako action "View log" reopens via `makoctl menu` (D7) | User via the mako action menu; `kox doctor` (existence only) |
 | O-11 | Curated package-set data (repo-owned table consumed by kox-menu) | **kox-menu** (data file beside the component) | Phase 5: edited only by repo commits; resolved per-distro at confirm time (C16) | `kox update`/`install.sh` never read it (independent lists, deliberately) |
 | O-12 | Learn-palette bind table | **kox-menu** (generated from repo-owned bind data at runtime) | Phase 4: generated per invocation; never persisted | — (generated view, owns no state file) |
+| O-13 | Menu data files `~/.local/share/kox/menu.d/*.txt` (`label<TAB>argv` rows) | **kox-menu** | Phase 3 stub (`system.txt`: one row, Stay awake); Phase 4 extends format/sections | `kox-caffeine` etc. never write it; menu reads only (C15) |
 
 **Notes.**
 

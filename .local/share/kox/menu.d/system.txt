@@ -1,0 +1,5 @@
+# kox-menu data stub (owner: kox-menu, O-13) — Phase 3 placeholder.
+# Format (Phase 4 finalises): one entry per line, label<TAB>argv-words.
+# kox-menu matches fuzzel output by exact label line against these
+# repo-owned rows and constructs argv itself (C15: never eval'd).
+System › Stay awake (toggle)	kox-caffeine toggle

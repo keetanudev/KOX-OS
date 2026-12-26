@@ -400,6 +400,26 @@ human timescales.
 Verified by `tests/sudo-fixtures.sh` doctor scenarios (missing
 drop-in WARN, valid PASS, stale-state FAIL, dry-run SKIP).
 
+**C18 satisfaction note (v2.1 Phase 3):** implemented —
+`kox-caffeine` (`toggle|on|off|status`) is the sole writer of
+`caffeine.state`; the holder (C client or systemd-inhibit fallback)
+is spawned/killed in the same action that flips state; widget is
+signal 10, signal-refreshed (C17). Suspend suppression while ON is
+accepted OQ17 semantics. Fixture-verified (`tests/caffeine-fixtures.sh`,
+22/22); live compositor behaviour VERIFIED in Phase 1 (§13.2), widget
+render + live bind REBOOT-REQUIRED (deploy/reload).
+
+## C19. Inhibitor client fails closed
+
+contract:inhibitor-fail-closed — if `$WAYLAND_DISPLAY` is unset, or no
+inhibition mechanism can be started (C client unbuildable/absent and
+no `systemd-inhibit`), `kox-caffeine on` must exit non-zero, leave
+state `off`, spawn nothing, and say so on stderr. There is no state
+in which the widget could show ON without a live holder: `status`
+sweeps `on`-without-holder back to `off` before printing, and the
+holder itself exits when its Wayland socket vanishes (C18's
+no-orphan rule), which the next `status` then sweeps.
+
 contract:caffeine-state — `kox-caffeine` is the sole writer of the
 caffeine state file (`$XDG_RUNTIME_DIR/kox/caffeine.state`:
 `off|on` + since-epoch; ownership O-8); waybar's `custom/caffeine`

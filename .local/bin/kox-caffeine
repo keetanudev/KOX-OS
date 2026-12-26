@@ -1,0 +1,198 @@
+#!/usr/bin/env bash
+# kox-caffeine — "stay awake" idle inhibitor (v2.1 Phase 3, D4/OQ17).
+#
+#   toggle | on | off | status [--json]
+#
+# State owner (O-8): $XDG_RUNTIME_DIR/kox/caffeine.state holds on|off
+# (atomic write, per-boot by construction). While ON, a holder process
+# keeps an idle inhibitor alive: preferred is the tiny C client
+# ~/.local/bin/kox-inhibit (zwp_idle_inhibitor_v1, source in
+# ~/.local/share/kox/caffeine/kox-inhibit.c, built lazily on first
+# use — or at deploy if the toolchain is present); the fallback is
+# `systemd-inhibit --what=idle` (same pid-file discipline). If neither
+# is available, or there is no Wayland display, `on` FAILS CLOSED:
+# state stays off, nothing is spawned, exit 1 with a clear message.
+#
+# Waybar refresh: SIGRTMIN+10 on every state change (C17: signal-
+# refreshed, never polling). Contracts: C11 (GUI-first), C17, C18.
+#
+# Fixture seams: KOX_CAFFEINE_RUNTIME_DIR, KOX_CAFFEINE_INHIBITOR
+# (force the holder binary; "none" forces the fallback/closed path),
+# KOX_CAFFEINE_SRC_DIR, KOX_CAFFEINE_BIN_DIR.
+set -u
+
+RUNTIME_DIR="${KOX_CAFFEINE_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kox}"
+STATE_FILE="$RUNTIME_DIR/caffeine.state"
+PID_FILE="$RUNTIME_DIR/caffeine.pid"
+SRC_DIR="${KOX_CAFFEINE_SRC_DIR:-$HOME/.local/share/kox/caffeine}"
+BIN_DIR="${KOX_CAFFEINE_BIN_DIR:-$HOME/.local/bin}"
+WAYBAR_SIGNAL=10   # SIGRTMIN+10 — next free after sudo-timer's 9
+
+mkdir -p -- "$RUNTIME_DIR" 2>/dev/null || true
+
+signal_waybar() {
+    command -v pkill >/dev/null 2>&1 || return 0
+    pkill -RTMIN+$WAYBAR_SIGNAL -x waybar >/dev/null 2>&1 || true
+}
+
+read_state() { # echoes on|off (missing/corrupt = off)
+    local v=""
+    [[ -r "$STATE_FILE" ]] && v="$(cat "$STATE_FILE" 2>/dev/null)"
+    case "$v" in on|off) printf '%s' "$v" ;; *) printf 'off' ;; esac
+}
+
+write_state() { # write_state on|off — atomic same-dir rename
+    local tmp="$STATE_FILE.tmp.$$"
+    printf '%s\n' "$1" > "$tmp" && mv -f -- "$tmp" "$STATE_FILE"
+}
+
+holder_pid() { # echoes live holder pid or empty (read-only)
+    [[ -r "$PID_FILE" ]] || return 0
+    local pid
+    pid="$(cat "$PID_FILE" 2>/dev/null)" || return 0
+    [[ "$pid" =~ ^[0-9]+$ ]] || return 0
+    kill -0 "$pid" 2>/dev/null || return 0
+    printf '%s' "$pid"
+}
+
+sweep_stale() { # state on but holder dead/missing -> off (self-heal)
+    if [[ "$(read_state)" == "on" && -z "$(holder_pid)" ]]; then
+        write_state off
+        rm -f -- "$PID_FILE"
+    fi
+}
+
+kill_holder() {
+    local pid
+    pid="$(holder_pid)"
+    [[ -n "$pid" ]] || return 0
+    kill "$pid" 2>/dev/null || true
+    local i=0
+    while kill -0 "$pid" 2>/dev/null && (( i < 20 )); do
+        sleep 0.1; i=$((i + 1))
+    done
+    kill -9 "$pid" 2>/dev/null || true
+    return 0
+}
+
+build_inhibitor() { # build ~/.local/bin/kox-inhibit from SRC_DIR; 0 ok
+    local out="$BIN_DIR/kox-inhibit"
+    [[ -x "$out" ]] && return 0
+    local src="$SRC_DIR/kox-inhibit.c"
+    [[ -r "$src" ]] || return 1
+    command -v gcc >/dev/null 2>&1 || return 1
+    command -v wayland-scanner >/dev/null 2>&1 || return 1
+    command -v pkg-config >/dev/null 2>&1 || return 1
+    local proto
+    proto="$(pkg-config --variable=pkgdatadir wayland-protocols 2>/dev/null)/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml"
+    [[ -r "$proto" ]] || proto="/usr/share/wayland-protocols/unstable/idle-inhibit/idle-inhibit-unstable-v1.xml"
+    [[ -r "$proto" ]] || return 1
+    local tmpdir
+    tmpdir="$(mktemp -d)" || return 1
+    {
+        wayland-scanner client-header "$proto" "$tmpdir/idle-inhibit.h" &&
+        wayland-scanner private-code "$proto" "$tmpdir/idle-inhibit.c" &&
+        gcc -O2 -Wall -o "$tmpdir/kox-inhibit" \
+            "$src" "$tmpdir/idle-inhibit.c" -I"$tmpdir" \
+            $(pkg-config --cflags --libs wayland-client) &&
+        mkdir -p -- "$BIN_DIR" &&
+        mv -f -- "$tmpdir/kox-inhibit" "$out"
+    } >/dev/null 2>&1
+    local rc=$?
+    rm -rf "$tmpdir"
+    (( rc == 0 ))
+}
+
+spawn_holder() { # 0 spawned; 1 unavailable (caller fails closed)
+    local bin="${KOX_CAFFEINE_INHIBITOR:-}"
+    if [[ "$bin" == "none" ]]; then
+        bin=""
+    elif [[ -z "$bin" ]]; then
+        bin="$BIN_DIR/kox-inhibit"
+        if [[ ! -x "$bin" ]]; then
+            build_inhibitor && bin="$BIN_DIR/kox-inhibit" || bin=""
+        fi
+    fi
+    if [[ -n "$bin" && -x "$bin" ]]; then
+        setsid "$bin" >/dev/null 2>&1 < /dev/null &
+    elif command -v systemd-inhibit >/dev/null 2>&1; then
+        # Same-mechanism D-Bus/logind fallback (Phase 1 VERIFIED).
+        setsid systemd-inhibit --what=idle --who=kox-caffeine \
+            --why="stay awake" sleep infinity >/dev/null 2>&1 < /dev/null &
+    else
+        return 1
+    fi
+    printf '%s\n' "$!" > "$PID_FILE"
+    # Give the holder a beat to die-at-startup (connect failure); a
+    # holder that exits instantly means the mechanism is unavailable.
+    sleep 0.3
+    [[ -n "$(holder_pid)" ]]
+}
+
+cmd_on() {
+    sweep_stale
+    if [[ -z "${WAYLAND_DISPLAY:-}" ]]; then
+        printf 'kox-caffeine: no Wayland display; staying off (fail-closed)\n' >&2
+        write_state off
+        return 1
+    fi
+    if [[ "$(read_state)" == "on" && -n "$(holder_pid)" ]]; then
+        return 0   # already on, holder live: idempotent no-op
+    fi
+    kill_holder
+    if ! spawn_holder; then
+        printf 'kox-caffeine: no idle-inhibition mechanism available; staying off (fail-closed)\n' >&2
+        rm -f -- "$PID_FILE"
+        write_state off
+        return 1
+    fi
+    write_state on
+    signal_waybar
+    return 0
+}
+
+cmd_off() {
+    kill_holder
+    rm -f -- "$PID_FILE"
+    write_state off
+    signal_waybar
+    return 0
+}
+
+cmd_status() {
+    sweep_stale
+    local st
+    st="$(read_state)"
+    case "${1:-plain}" in
+        --json)
+            if [[ "$st" == "on" ]]; then
+                printf '{"text":"☕","class":"caffeine-on","tooltip":"Stay awake: ON"}\n'
+            else
+                printf '{"text":"","class":"","tooltip":"Stay awake: OFF"}\n'
+            fi ;;
+        plain|"")
+            printf '%s\n' "$st" ;;
+        *)
+            printf 'kox-caffeine status: unknown flag %s\n' "$1" >&2
+            return 2 ;;
+    esac
+    return 0
+}
+
+usage() {
+    printf '%s\n' 'usage: kox-caffeine <toggle|on|off|status [--json]>' >&2
+}
+
+main() {
+    case "${1:-}" in
+        on)     cmd_on ;;
+        off)    cmd_off ;;
+        toggle)
+            sweep_stale
+            if [[ "$(read_state)" == "on" ]]; then cmd_off; else cmd_on; fi ;;
+        status) shift; cmd_status "${1:-plain}" ;;
+        *)      usage; return 2 ;;
+    esac
+}
+
+main "$@"

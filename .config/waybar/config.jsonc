@@ -25,7 +25,7 @@
 
     "modules-left": [],
     "modules-center": ["custom/bluetooth#ghost", "custom/wifi#ghost", "pulseaudio#ghost", "custom/battery#ghost", "hyprland/workspaces", "clock", "custom/wifi", "custom/bluetooth", "pulseaudio", "custom/battery", "custom/power", "hyprland/workspaces#ghost"],
-    "modules-right": ["custom/sudo-timer", "custom/recording"],
+    "modules-right": ["custom/sudo-timer", "custom/caffeine", "custom/recording"],
 
     "hyprland/workspaces": {
         "persistent-workspaces": {"*": 3}
@@ -123,6 +123,19 @@
         "signal": 9,
         "on-click": "~/.local/bin/kox-sudo picker",
         "on-click-right": "~/.local/bin/kox-sudo disarm",
+        "tooltip": true
+    },
+
+    // kox-caffeine stay-awake widget (v2.1 Phase 3): signal-refreshed
+    // (SIGRTMIN+10 via kox-caffeine), never polling (C17). Left-click
+    // toggles the idle inhibitor. Grouped with sudo-timer (session
+    // state widgets) in modules-right; ghost-notch untouched.
+    "custom/caffeine": {
+        "exec": "~/.local/bin/kox-caffeine status --json",
+        "return-type": "json",
+        "interval": "once",
+        "signal": 10,
+        "on-click": "~/.local/bin/kox-caffeine toggle",
         "tooltip": true
     },
 

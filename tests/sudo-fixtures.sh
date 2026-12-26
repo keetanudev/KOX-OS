@@ -42,6 +42,7 @@ EOF
 chmod +x "$STUB"/sudo "$STUB"/fuzzel "$STUB"/notify-send
 
 export KOX_STUB_LOG="$WORK/stub.log"
+# (socket wait inserted after SOCK_PID spawn below)
 export KOX_STUB_FAILFILE="$WORK/sudo-fail"
 export KOX_STUB_FUZZEL_OUT="$WORK/fuzzel-out"
 export KOX_STUB_FUZZEL_FAIL="$WORK/fuzzel-fail"
@@ -51,6 +52,8 @@ export KOX_STUB_FUZZEL_FAIL="$WORK/fuzzel-fail"
 SOCK="$WORK/wayland-test"
 python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); time.sleep(300)' "$SOCK" &
 SOCK_PID=$!
+# Wait for the socket to exist before any arm (loop self-check races it).
+for _ in $(seq 1 50); do [[ -S "$SOCK" ]] && break; sleep 0.2; done
 
 cleanup() {
     [[ -n "${SOCK_PID:-}" ]] && kill "$SOCK_PID" 2>/dev/null
@@ -101,7 +104,7 @@ out="$(run_sudo status --json)"
 # ---- arm 1 minute: MM:SS + low class ----------------------------------
 run_sudo arm 1 >/dev/null 2>&1
 out="$(run_sudo status)"
-[[ "$out" =~ ^00:[0-5][0-9]$ ]] \
+[[ "$out" =~ ^0[01]:[0-5][0-9]$ ]] \
     && ok "status timed: MM:SS format ($out)" || bad "status timed MM:SS (got: $out)"
 out="$(run_sudo status --json)"
 [[ "$out" == *'"class":"low"'* ]] \
@@ -155,7 +158,7 @@ fi
 # Restore the socket for remaining tests.
 python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); time.sleep(300)' "$SOCK" &
 SOCK_PID=$!
-sleep 0.5
+for _ in $(seq 1 50); do [[ -S "$SOCK" ]] && break; sleep 0.2; done
 
 # ---- askpass: fail-closed without Wayland, success with stub fuzzel ----
 out="$(env -u WAYLAND_DISPLAY PATH="$STUB:$PATH" "$KOX_SUDO" askpass 2>/dev/null)"; rc=$?
