@@ -284,3 +284,124 @@ beyond D8's (Phase 5); dry-run walker output format beyond blueprint §5.1's
 table (Phase 6). Deferred items are decided in their owning phase and
 recorded there; this file is amended by later-phase commits only where a
 contract genuinely changes.
+
+---
+
+# K.OX v2.1 — Contracts C11–C18 (Step 0 definitions)
+
+**Status:** defined at v2.1 Step 0 (docs only); implemented in the phases
+named per contract. **Authority:** human rulings D1–D15; facts re-derived
+in `docs/v2.1-ground-truth.md`. Same greppable convention as C1–C10.
+
+## C11. GUI-first reachability (D14)
+
+contract:gui-first — every v2.1 action is reachable by (a) keybind,
+(b) `kox-menu` fuzzy search, and (c) for stateful toggles (caffeine,
+sudo warm state), a bar-widget click. **No action may require typing a
+shell command.** CLI subcommands may exist underneath (executor reuse),
+but the GUI paths are the contract surface and are tested as such
+(Phase 4 checklist). An action reachable only by CLI is a contract
+violation, however convenient.
+
+## C12. Sudo loop lifecycle (D1-B, D3)
+
+contract:sudo-loop — `kox-sudo` owns exactly one refresh loop:
+
+- **Authenticate once** via `sudo -A -v` (askpass per C14), then refresh
+  with background `sudo -n true` at an interval strictly less than the
+  effective `timestamp_timeout` (value read at Phase 1; never assumed).
+- **Session-liveness self-check:** before every refresh the loop
+  verifies `$XDG_RUNTIME_DIR` exists and the Wayland socket
+  (`$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`) is present. Either gone ⇒ exit
+  immediately, **without invoking sudo**, removing its state file. The
+  loop must not rely on a shutdown hook (none exists in the repo).
+- **Login sweep:** a guarded one-shot at session start (autostart
+  idiom) removes state whose PID is dead or whose recorded
+  `$XDG_SESSION_ID` ≠ current. Idempotent, silent, sudo-free.
+- **Durations (D3):** 15 / 30 / 60 min / session / off. Finite =
+  loop exits at expiry and the timestamp lapses naturally. **No
+  permanent option may be offered in any UI.** "Session" = loop lives
+  until the self-check ends it (logout).
+- **No privilege grant is ever written to disk** (no NOPASSWD drop-in,
+  D1). The only sudoers write permitted in v2.1 is D2's conditional
+  `timestamp_type=global` drop-in, as its own visudo-validated,
+  atomic, disclosed sub-phase — never bundled with loop code.
+- Single instance via `flock -n` (C7 idiom); state file per-boot under
+  `$XDG_RUNTIME_DIR/kox/` (ownership O-9).
+
+## C13. Doctor must never invoke sudo
+
+contract:doctor-sudo-free — `kox doctor` (all contexts) **never
+executes sudo** (nor doas auth probes): no `sudo -n true`, no
+`sudo -n -l`, no timestamp touch of any kind. The privilege row is
+composed from binary presence, group membership (`id -nG`), and the
+`kox-sudo` state file (warm/cold + expiry, read-only). This *amends*
+shipped v2 behaviour (`kox:204,206` currently invokes both) — the
+change lands with the v2.1 doctor phase and is called out there, not
+silently. Rationale: a diagnostic must never extend a credential
+window it is merely reporting on. (Health contexts in
+`tests/check.sh` obey the same rule.)
+
+## C14. Askpass fails closed (D6)
+
+contract:askpass — `kox-sudo askpass` runs fuzzel in masked password
+mode (`--dmenu --password`) and writes the entered password to stdout
+for `sudo -A` to consume. **Fail-closed conditions** (exit non-zero,
+no stdout password bytes): no `$WAYLAND_DISPLAY`, fuzzel binary absent,
+fuzzel exits non-zero / Esc, empty input. The password must never
+appear in argv, environment, state files, or logs (C12's log discipline
+applies). sudo's own `-A` behaviour (error when no askpass program
+produces output) is the backstop, not the mechanism.
+
+## C15. Menu output is never eval'd (D5)
+
+contract:menu-no-eval — `kox-menu` matches fuzzel's stdout line
+**exactly, whole-line** against an internal table built solely from
+repo-owned data (section definitions, bind registry, curated sets).
+The executed argv is constructed by `kox-menu` from the matched table
+row. Menu output is never parsed into commands, never `eval`'d, never
+sourced, never word-split into argv. An unmatched line (hand-edited,
+stale, fuzzed) is a logged no-op. `--only-match` is used where the
+table is closed. Learn-palette entries (D8) follow the same rule:
+Enter executes the repo-owned argv for the matched bind row.
+
+## C16. Confirm dialogs: Cancel first, never auto-accept
+
+contract:confirm-cancel-first — every confirm for a destructive or
+privileged action (install sets, sudo re-lock, update) lists
+**Cancel first**; Esc and empty selection mean cancel; there is no
+default-yes, no `--auto-select`, no timed auto-accept.
+(Non-destructive toggles such as caffeine need no confirm.)
+Privileged confirms display the exact command that will run (e.g. the
+distro-resolved `pacman -S --needed …` line, D10) — display text only;
+execution argv is built by the component (C15), and the two must be
+generated from the same data so they cannot diverge.
+
+## C17. No polling bar modules (new modules)
+
+contract:bar-no-polling — new waybar custom modules are
+**signal-refreshed only**: `"signal": N` (SIGRTMIN+N) bound to a state
+file written by the owning component on change — the
+`custom/bluetooth`/`kox-bt-watcher` idiom. New modules must not set a
+periodic `interval` poll (a documented startup/fallback interval, like
+bluetooth's 5 s, is permitted only if the signal path can miss
+first-render). Pre-existing owner-mandated polls (`custom/wifi`/
+`custom/battery` 5 s, `custom/recording` 2 s) are grandfathered and
+not extended. Rationale: the bar is the always-on surface; polling
+taxes the D13 RAM/CPU baseline forever for state that changes on
+human timescales.
+
+## C18. Caffeine state and mechanism
+
+contract:caffeine-state — `kox-caffeine` is the sole writer of the
+caffeine state file (`$XDG_RUNTIME_DIR/kox/caffeine.state`:
+`off|on` + since-epoch; ownership O-8); waybar's `custom/caffeine`
+module renders it (C17). The *inhibit mechanism* (held Wayland/D-Bus
+inhibitor vs hypridle listener flag-wrap) is fixed by the Phase 1
+both-machines probe (`docs/v2.1-blueprint.md` §3.2), not by this
+contract; whichever ships must suppress **both** the dim and lock
+listeners, and its behaviour toward the suspend listener must be the
+recorded Phase 1 decision. Toggling is identical via keybind, menu,
+and widget click (C11); toggling off always releases the inhibitor /
+clears the flag — there is no state where the widget shows off but an
+inhibitor is held (asserted in Phase 3 tests).

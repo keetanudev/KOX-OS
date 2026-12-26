@@ -53,3 +53,33 @@ surfaces in the system, both grandfathered and frozen in scope.
   C9 manifest → O-5; journal semantics → O-4, Phase 5).
 - v1 ownership baseline: blueprint §6.1 table + ARCHITECTURE §6. This file
   adds rows; it does not restate or alter v1 rows.
+
+---
+
+## v2.1 rows (Step 0 — docs only; components land in Phases 2–5)
+
+| # | Surface / state | Owner (sole writer) | Written when | Readers (never write) |
+| --- | --- | --- | --- | --- |
+| O-8 | Caffeine state `$XDG_RUNTIME_DIR/kox/caffeine.state` (`off\|on`, since-epoch) + held inhibitor (if protocol path chosen) | **kox-caffeine** | Phase 3: written on every toggle; inhibitor acquired/released in the same action | Waybar `custom/caffeine` (render only, C17/C18), `kox-menu` (state line), `kox doctor` (read-only row) |
+| O-9 | Sudo warm state `$XDG_RUNTIME_DIR/kox/sudo.state` (loop PID, flavour/duration, expiry epoch, session id) + refresh-loop process | **kox-sudo** | Phase 2: written at authenticate; loop refreshes expiry per iteration (C12); removed on expiry/re-lock/self-check exit/login sweep | `kox-menu` System section (warm/cold display), `kox doctor` privilege row (C13 — read-only, never probes sudo) |
+| O-10 | Per-operation progress logs `$XDG_RUNTIME_DIR/kox/<op>.log` (install/update/menu-launched ops) | **kox-menu** (the launcher that spawned the op) | Phases 4–5: created at op launch, appended by the op's stdout/stderr; mako action "View log" reopens via `makoctl menu` (D7) | User via the mako action menu; `kox doctor` (existence only) |
+| O-11 | Curated package-set data (repo-owned table consumed by kox-menu) | **kox-menu** (data file beside the component) | Phase 5: edited only by repo commits; resolved per-distro at confirm time (C16) | `kox update`/`install.sh` never read it (independent lists, deliberately) |
+| O-12 | Learn-palette bind table | **kox-menu** (generated from repo-owned bind data at runtime) | Phase 4: generated per invocation; never persisted | — (generated view, owns no state file) |
+
+**Notes.**
+
+1. O-9's state file never contains a password, token, or credential
+   material (C14) — PID/expiry/session-id only. The warm timestamp
+   itself is owned by sudo, not by any KOX file.
+2. O-8's inhibitor holder (protocol path) is kox-caffeine's child
+   process, not a daemon: it exists only while state is `on` (D11/M5).
+   Flag-wrap path: kox-caffeine writes the flag; the wrapped hypridle
+   listeners *read* it — hypridle.conf remains `kox idle`'s rewrite
+   surface, unchanged ownership.
+3. Waybar widget rendering for caffeine (all five bar templates) is
+   **kox-bar**'s existing ownership (rendered `config.jsonc`/
+   `style.template.css`), extended — not a new owner. kox-caffeine
+   signals waybar (SIGRTMIN+N) but writes no waybar file (M2).
+4. No v2.1 row introduces a second writer to any v2/v1 surface. The
+   two grandfathered exceptions above (accent dual-writer, bar
+   height/scale split) are untouched.
