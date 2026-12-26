@@ -19,28 +19,18 @@ fade_frame = 0;
 Window.SetBackgroundTopColor(0.090, 0.086, 0.118);    // KOX dark #17161e
 Window.SetBackgroundBottomColor(0.090, 0.086, 0.118);
 
-logo_img = Image("logo.png");                         // post-v2 logo asset (320x160 RGBA, valid PNG in ImageDir)
+logo_img = Image("logo.png");                         // padded crop of kox-x.png (372x176 RGBA, valid PNG in ImageDir)
 logo_sprite = Sprite(logo_img);
 logo_sprite.SetZ(10);
 logo_sprite.SetOpacity(1);
 
-// The visible glyphs are not centred inside the 640x240 canvas.
-// Measured content bbox (two independent PNG decoders, threshold-
-// robust): x=40..396, y=16..176, i.e. content centre (218.5, 96.5)
-// vs canvas centre (320, 120) — glyphs sit 101.5px left and 23.5px
-// above canvas centre. Centring the canvas therefore left the logo
-// visibly drifted left/up (candidate D, confirmed on a diagnostic
-// boot: Window.GetX/GetY were 0 and the refresh tick incremented
-// normally, ruling out a bogus window origin and missed refreshes;
-// even dimensions + double division rule out truncation).
-// Shift by the measured offset so the glyphs, not the canvas, land
-// on the screen centre.
-GLYPH_OFFSET_X = 101.5;
-GLYPH_OFFSET_Y = 23.5;
-
-// logo.png (post-v2) is the tight glyph crop of kox-x.png (content
-// bbox x=40..360, y=16..176 of the 640x240 canvas), so its canvas
-// centre IS the glyph centre: no offset needed.
+// logo.png is a crop of the 640x240 kox-x.png wordmark canvas: the
+// visible content bbox there is x=40..395, y=16..175 (356x160), so the
+// crop is x=32..403, y=8..183 (372x176) — the content bbox plus a
+// symmetric 8px padding on every side. The canvas centre therefore IS
+// the glyph centre: no offset needed. (The previous 320-wide crop
+// truncated the rightmost 36px of content, slicing the X in half at
+// boot; the 8px padding also keeps glyphs from touching the edges.)
 LOGO_OFFSET_X = 0;
 LOGO_OFFSET_Y = 0;
 

@@ -28,12 +28,45 @@ OC="$(grep -m1 '^curve.outCubic.bezier=' "$ROOT/motion.tokens" | cut -d= -f2)"
 echo "== theme + embedded motion values =="
 [[ -r "$THEME/kox.plymouth" && -r "$THEME/kox.script" && -r "$THEME/kox-x.png" && -r "$THEME/logo.png" ]] \
   && ok "theme files exist (kox.plymouth/kox.script/kox-x.png/logo.png)" || bad "theme files exist"
-python3 - "$THEME/logo.png" <<'EOF' && ok "logo.png valid PNG 320x160 RGBA" || bad "logo.png valid PNG 320x160 RGBA"
-import struct, sys
+python3 - "$THEME/logo.png" <<'EOF' && ok "logo.png valid PNG 372x176 RGBA, glyphs clear of every edge" || bad "logo.png valid PNG 372x176 RGBA with edge clearance"
+import struct, sys, zlib
 d = open(sys.argv[1], 'rb').read()
 assert d[:8] == b'\x89PNG\r\n\x1a\n', 'bad magic'
 w, h = struct.unpack('>II', d[16:24])
-assert (w, h, d[25]) == (320, 160, 6), (w, h, d[25])
+assert (w, h, d[25]) == (372, 176, 6), (w, h, d[25])
+# Decode (8-bit RGBA, non-interlaced) and prove no glyph pixel touches
+# the outer 4px frame — the old 320-wide crop sliced the X at the edge.
+idat, pos = b'', 8
+while pos < len(d):
+    ln, tag = struct.unpack('>I4s', d[pos:pos+8])
+    if tag == b'IDAT':
+        idat += d[pos+8:pos+8+ln]
+    pos += 12 + ln
+raw, bpp, stride = zlib.decompress(idat), 4, w * 4
+px, prev = bytearray(w * h * 4), bytearray(stride)
+for y in range(h):
+    row = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+    filt = raw[y * (stride + 1)]
+    for x in range(stride):
+        a = row[x - bpp] if x >= bpp else 0
+        b = prev[x]
+        c = prev[x - bpp] if x >= bpp else 0
+        if filt == 1: row[x] = (row[x] + a) & 0xFF
+        elif filt == 2: row[x] = (row[x] + b) & 0xFF
+        elif filt == 3: row[x] = (row[x] + (a + b) // 2) & 0xFF
+        elif filt == 4:
+            p = a + b - c
+            pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+            row[x] = (row[x] + (a if pa <= pb and pa <= pc else b if pb <= pc else c)) & 0xFF
+    px[y * stride:(y + 1) * stride] = row
+    prev = row
+def glyph(x, y):
+    r, g, b = px[(y * w + x) * 4:(y * w + x) * 4 + 3]
+    return r + g + b > 150
+for x in range(w):
+    assert not glyph(x, 0) and not glyph(x, 3) and not glyph(x, h - 4) and not glyph(x, h - 1), 'glyph touches top/bottom edge'
+for y in range(h):
+    assert not glyph(0, y) and not glyph(3, y) and not glyph(w - 4, y) and not glyph(w - 1, y), 'glyph touches left/right edge'
 EOF
 grep -Fq 'Image("logo.png")' "$THEME/kox.script" \
   && grep -Fq 'LOGO_OFFSET_X = 0;' "$THEME/kox.script" \
