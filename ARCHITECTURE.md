@@ -59,7 +59,7 @@ Target: a fast, self-contained, fresh-installable desktop. Idle RAM budget: **�
 | Shell UI | Quickshell 0.3.2 |
 | Current theme | `tokyonight` |
 | Current accent | `#7aa2f7` (border state `7aa2f7ee`) |
-| Current wallpaper | `/home/ved/Pictures/Wallpapers/dark-batman-noir.jpg` (changed from `4.jpg` on 2026-11-28 by choice) |
+| Current wallpaper | `/home/ved/Pictures/Wallpapers/6.jpg` (current device collection: `1.jpg`–`8.jpg`) |
 | Current cursor | `macOS-White` |
 | UI scale | `10` |
 | Baseline bind count | 118 |
@@ -618,7 +618,7 @@ Current baseline (verify with `git log`):
   - `2408f6b` — Preserve saved wallpaper during theme restore
 - The NVMe repo was clean at the migration baseline; the NVMe is unmounted and ready to boot.
 - Live code matches the repo. The only live differences are the five appearance-generated files (fuzzel, hyprpaper, foot, mako, theme-accent) that carry the current theme.
-- NVMe appearance: `tokyonight`, accent `#7aa2f7`, wallpaper `dark-batman-noir.jpg`, cursor `macOS-White`, `ui-scale=10`.
+- NVMe appearance: `tokyonight`, accent `#7aa2f7`, wallpaper `6.jpg`, cursor `macOS-White`, `ui-scale=10`.
 - Ndot lockscreen fonts are installed at `~/.local/share/fonts/ndot/` and visible to fontconfig.
 - SATA is being wiped for Arch. Its K.OX state, legacy scripts and editor history are archived under `~/Documents/KOX-OS/`.
 
@@ -637,7 +637,7 @@ Then confirm:
 3. `foot` opens tiled/normal with the K.OX style.
 4. `kox theme` opens the coverflow picker with `tokyonight` active.
 5. `kox wallpaper` opens the coverflow picker with thumbnails.
-6. `kox update` completes without Emergency Mode and preserves `tokyonight`, wallpaper `dark-batman-noir.jpg`, cursor `macOS-White` and scale `10`.
+6. `kox update` completes without Emergency Mode and preserves `tokyonight`, wallpaper `6.jpg`, cursor `macOS-White` and scale `10`.
 7. `SUPER + SHIFT + ESCAPE` is not needed in a healthy session but remains available.
 
 ### Reports and artifacts

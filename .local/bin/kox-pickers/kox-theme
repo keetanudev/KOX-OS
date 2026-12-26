@@ -82,17 +82,17 @@ mkdir -p "$STATE_DIR" "$CACHE"/themes
 # border is Hyprland's rgba(rrggbbaa) hex form (alpha LAST, e.g. 33ccffee);
 # looknfeel.lua wraps it verbatim. The wallpaper feeds step 5 + previews.
 THEMES=(
-  "cachy-dark|adw-gtk3-dark|7dcfffee|#7dcfff|$HOME/Pictures/Wallpapers/dark-boreal-eclipse-castle.jpg|prefer-dark"
-  "dracula|adw-gtk3-dark|bd93f9ee|#bd93f9|$HOME/Pictures/Wallpapers/dark-synthwave-city.jpg|prefer-dark"
-  "emerald|adw-gtk3-dark|50fa7bee|#50fa7b|$HOME/Pictures/Wallpapers/dark-journey-to-the-west.jpg|prefer-dark"
-  "arctic-light|adw-gtk3|3584e4ee|#3584e4|$HOME/Pictures/Wallpapers/light-lofoten-fjord.jpg|prefer-light"
-  "ant-dracula|Ant-Dracula|ff79c6ee|#ff79c6|$HOME/Pictures/Wallpapers/dark-the-batman-red-rain.jpg|prefer-dark"
-  "nordic|Nordic|88c0d0ee|#88c0d0|$HOME/Pictures/Wallpapers/dark-batman-noir.jpg|prefer-dark"
-  "orchis|Orchis-dark|ffb86cee|#ffb86c|$HOME/Pictures/Wallpapers/dark-sunset-voyage.jpg|prefer-dark"
-  "materia|Materia-dark|2ec4b6ee|#2ec4b6|$HOME/Pictures/Wallpapers/dark-cathedral-queen.jpg|prefer-dark"
-  "catppuccin|catppuccin-mocha-mauve|cba6f7ee|#cba6f7|$HOME/Pictures/Wallpapers/dark-crimson-city-night.jpg|prefer-dark"
-  "tokyonight|Tokyonight-Dark|7aa2f7ee|#7aa2f7|$HOME/Pictures/Wallpapers/light-painted-sf-dusk.jpg|prefer-dark"
-  "everforest|Everforest-Dark|a7c080ee|#a7c080|$HOME/Pictures/Wallpapers/light-manarola-dusk.jpg|prefer-dark"
+  "cachy-dark|adw-gtk3-dark|7dcfffee|#7dcfff|$HOME/Pictures/Wallpapers/1.jpg|prefer-dark"
+  "dracula|adw-gtk3-dark|bd93f9ee|#bd93f9|$HOME/Pictures/Wallpapers/2.jpg|prefer-dark"
+  "emerald|adw-gtk3-dark|50fa7bee|#50fa7b|$HOME/Pictures/Wallpapers/3.jpg|prefer-dark"
+  "arctic-light|adw-gtk3|3584e4ee|#3584e4|$HOME/Pictures/Wallpapers/4.jpg|prefer-light"
+  "ant-dracula|Ant-Dracula|ff79c6ee|#ff79c6|$HOME/Pictures/Wallpapers/5.jpg|prefer-dark"
+  "nordic|Nordic|88c0d0ee|#88c0d0|$HOME/Pictures/Wallpapers/6.jpg|prefer-dark"
+  "orchis|Orchis-dark|ffb86cee|#ffb86c|$HOME/Pictures/Wallpapers/7.jpg|prefer-dark"
+  "materia|Materia-dark|2ec4b6ee|#2ec4b6|$HOME/Pictures/Wallpapers/8.jpg|prefer-dark"
+  "catppuccin|catppuccin-mocha-mauve|cba6f7ee|#cba6f7|$HOME/Pictures/Wallpapers/1.jpg|prefer-dark"
+  "tokyonight|Tokyonight-Dark|7aa2f7ee|#7aa2f7|$HOME/Pictures/Wallpapers/6.jpg|prefer-dark"
+  "everforest|Everforest-Dark|a7c080ee|#a7c080|$HOME/Pictures/Wallpapers/8.jpg|prefer-dark"
 )
 
 notify() { notify-send "Theme" "$1" 2>/dev/null || true; }
