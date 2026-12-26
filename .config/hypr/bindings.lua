@@ -221,9 +221,10 @@ safe_bind(mainMod .. " + SHIFT + Space", hl.dsp.exec_cmd("sh -c 'pgrep -x waybar
 -- always degraded to fuzzel with "Preview failed" spam.
 safe_bind(mainMod .. " + CTRL + Space", hl.dsp.exec_cmd("kox wallpaper"))
 safe_bind(mainMod .. " + CTRL + SHIFT + Space", hl.dsp.exec_cmd("kox theme"))
--- Cursor selector (extra beyond Omarchy parity): kox-cursor (fuzzel dmenu;
--- the old cachy-cursor could not run here — its ImageMagick previews are
--- impossible on this machine).
+-- Cursor selector (extra beyond Omarchy parity): kox-cursor (visual
+-- coverflow picker with per-theme Xcursor preview cards + live preview;
+-- fuzzel fallback. The old cachy-cursor could not run here — its
+-- ImageMagick previews are impossible on this machine).
 safe_bind(mainMod .. " + CTRL + SHIFT + C", hl.dsp.exec_cmd("kox cursor"))
 -- Bar style selector (extra beyond Omarchy parity): switches the Waybar
 -- layout/look; styles live in ~/.local/share/kox/bar-styles (stub for now).

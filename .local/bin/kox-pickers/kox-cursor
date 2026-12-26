@@ -9,6 +9,12 @@
 # /usr/share/icons + the user icon dirs (~/.icons, ~/.local/share/icons).
 # Picker: fullscreen coverflow with a generated preview card per theme when
 # quickshell is installed, else fuzzel with the card as the row icon.
+# Browsing the coverflow LIVE-PREVIEWS the cursor (the QML calls
+# `<script> --preview <theme>` debounced on selection change, like
+# kox-theme): hyprctl/gsettings change immediately but nothing is persisted
+# (no state file, no settings.ini) until Enter commits via apply(). Esc
+# reverts to the theme that was active when the picker opened
+# (--revert-preview reads the orig captured in $PREVIEW_ORIG_FILE).
 #
 # Preview backend: pure stdlib Python (no ffmpeg/ImageMagick needed). Each
 # Xcursor file is parsed directly, a handful of representative glyphs
@@ -26,7 +32,8 @@
 #   - state file ~/.config/kox/pickers/cursor (for --restore)
 # No systemd, no daemons — everything is a file write + one hyprctl call.
 #
-# Usage: kox-cursor [--restore | <theme-name>]
+# Usage: kox-cursor [--restore | --preview <theme> | --revert-preview |
+#                    <theme-name>]
 set -u
 
 STATE_DIR="$HOME/.config/kox/pickers"
@@ -36,6 +43,8 @@ COVERFLOW="$HOME/.local/bin/kox-pickers/kox-coverflow"
 CURSOR_SIZE="${KOX_CURSOR_SIZE:-24}"
 PROMPT="Cursor: "
 SCRIPT_PATH="$(readlink -f "$0" 2>/dev/null || printf '%s' "$0")"
+# Live-preview session: theme active when a previewing picker opened.
+PREVIEW_ORIG_FILE="${XDG_RUNTIME_DIR:-/tmp}/kox/cursor-preview-orig"
 
 mkdir -p "$STATE_DIR" "$CACHE/cursors"
 
@@ -79,21 +88,40 @@ theme_dir_for() {
   return 1
 }
 
+apply_live() { # $1 = theme name — session-only legs (no persistence)
+  local theme="$1"
+  [[ -n "$theme" ]] || return 1
+  hyprctl setcursor "$theme" "$CURSOR_SIZE" >/dev/null 2>&1 || true
+  command -v gsettings >/dev/null 2>&1 \
+    && gsettings set org.gnome.desktop.interface cursor-theme "$theme" >/dev/null 2>&1
+  return 0
+}
+
 apply() { # $1 = theme name
   local theme="$1"
   [[ -n "$theme" ]] || return 1
-  # 1. Hyprland-native apply (session); non-fatal if the keyword is absent
-  # in this build — gsettings below still covers every GTK app.
-  hyprctl setcursor "$theme" "$CURSOR_SIZE" >/dev/null 2>&1 || true
-  # 2. GTK/libadwaita apps, live.
-  command -v gsettings >/dev/null 2>&1 \
-    && gsettings set org.gnome.desktop.interface cursor-theme "$theme" >/dev/null 2>&1
-  # 3. Persist for future sessions (settings.ini pair).
+  apply_live "$theme"
+  # Persist for future sessions (settings.ini pair).
   ini_set "$HOME/.config/gtk-3.0/settings.ini" gtk-cursor-theme-name "$theme"
   ini_set "$HOME/.config/gtk-4.0/settings.ini" gtk-cursor-theme-name "$theme"
-  # 4. State.
+  # State.
   printf '%s\n' "$theme" > "$STATE"
   notify "$theme (size $CURSOR_SIZE)"
+}
+
+valid_preview_theme() { # $1 = name — slug shape + a resolvable theme dir
+  local name="$1"
+  [[ "$name" =~ ^[A-Za-z0-9._+-]+$ ]] || return 1
+  [[ "$name" != "." && "$name" != ".." ]] || return 1
+  theme_dir_for "$name" >/dev/null 2>&1
+}
+
+revert_preview() { # restore the picker-open theme live; drop the session file
+  local orig=""
+  [[ -r "$PREVIEW_ORIG_FILE" ]] && read -r orig < "$PREVIEW_ORIG_FILE" || true
+  rm -f "$PREVIEW_ORIG_FILE" 2>/dev/null || true
+  [[ -n "$orig" ]] && valid_preview_theme "$orig" && apply_live "$orig"
+  return 0
 }
 
 # preview_stale <png> <theme-dir> — is the cached card older than this
@@ -377,6 +405,21 @@ if __name__ == "__main__":
 PYEOF
 }
 
+if [[ "${1:-}" == "--preview" ]]; then
+  # Live preview (QML hook): session legs only — never persists, never
+  # notifies (called debounced on every selection change). Unknown or
+  # malformed names are a silent no-op so a stale label can never apply.
+  if valid_preview_theme "${2:-}"; then
+    apply_live "$2"
+  fi
+  exit 0
+fi
+
+if [[ "${1:-}" == "--revert-preview" ]]; then
+  revert_preview
+  exit 0
+fi
+
 if [[ "${1:-}" == "--restore" ]]; then
   SAVED="$(cat "$STATE" 2>/dev/null || true)"
   if [[ -n "$SAVED" ]]; then
@@ -432,8 +475,18 @@ if command -v quickshell >/dev/null 2>&1; then
     printf '%s\t%s\n' "${THEMES[$i]}" "${IMAGES[$i]}"
   done |
     python3 -c 'import sys,json; print(json.dumps([{"label":l,"image":p} for l,p in (ln.rstrip("\n").split("\t") for ln in sys.stdin)]))')"
+  # Capture the pre-picker theme for --revert-preview, then let the QML
+  # live-preview each focused card. SCRIPT_PATH (not a hardcoded HOME
+  # path) so preview works however this script was invoked.
+  if [[ -n "$CURRENT" ]]; then
+    mkdir -p "$(dirname "$PREVIEW_ORIG_FILE")" 2>/dev/null || true
+    printf '%s\n' "$CURRENT" > "$PREVIEW_ORIG_FILE" 2>/dev/null || true
+  fi
   if IDX="$(KOX_CF_COLORFILTER=0 KOX_CF_ACCENT="$ACCENT" \
+            KOX_CF_PREVIEW_CMD="$SCRIPT_PATH" \
             "$COVERFLOW" 'Cursor' "$INIT" "$JSON")"; then
+    # Commit: the selection persists via apply(); drop the preview orig.
+    rm -f "$PREVIEW_ORIG_FILE" 2>/dev/null || true
     [[ "$IDX" =~ ^[0-9]+$ ]] && (( IDX < ${#THEMES[@]} )) && {
       apply "${THEMES[$IDX]}"
       exit 0
@@ -441,7 +494,16 @@ if command -v quickshell >/dev/null 2>&1; then
     exit 0
   else
     CF_STATUS=$?
-    (( CF_STATUS == 2 )) && exit 0
+    if (( CF_STATUS == 2 )); then
+      # Cancel/Esc: put the pre-picker cursor back, persist nothing.
+      [[ -n "$CURRENT" ]] && revert_preview
+      rm -f "$PREVIEW_ORIG_FILE" 2>/dev/null || true
+      exit 0
+    fi
+    # Quickshell failed/exited otherwise: undo any live preview before
+    # the fuzzel fallback so its own cursor starts from the orig theme.
+    [[ -n "$CURRENT" ]] && revert_preview
+    rm -f "$PREVIEW_ORIG_FILE" 2>/dev/null || true
   fi
   # Quickshell installed but the QML run failed: fall through to fuzzel.
 fi
