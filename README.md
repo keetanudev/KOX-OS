@@ -15,7 +15,7 @@ K.OX is a lightweight, independently developed Linux desktop platform built on H
 - **Boot reliability** — every session component starts through a guarded one-shot: the bar is spawned the moment the Wayland socket appears and supervised for its first seconds with instant, bounded respawn (`kox-waybar-autostart`, milestone-logged to `/tmp/kox-waybar.log`), the scale self-heals (its per-boot verdict lands in `$XDG_RUNTIME_DIR/kox-scale-boot.log`), and the Bluetooth watcher publishes a lockstep state file that both bar widgets read, so the clock notch never moves.
 - **Power profiles** — `power-profiles-daemon` via the distro's init (OpenRC on Artix, systemd on Arch/CachyOS), switchable from the battery panel's profile pills.
 - **Event-driven volume OSD** — a minimal Nothing-style dot-matrix overlay that appears only when volume or mute *actually* changes (immune to play/pause sink noise) and on Bluetooth audio handover.
-- **Visual pickers** — a Quickshell coverflow (ported rice architecture: env-var IPC in, `/tmp` result file out, fuzzel fallback) for theme, wallpaper and bar style. A theme applies the whole cascade hot: waybar accent, fuzzel, mako, kitty, wallpaper (hyprpaper), Hyprland border and GTK.
+- **Visual pickers** — a Quickshell coverflow (ported rice architecture: env-var IPC in, `/tmp` result file out, fuzzel fallback) for theme, wallpaper, cursor and bar style. A theme applies the whole cascade hot: waybar accent, fuzzel, mako, kitty, wallpaper (hyprpaper), Hyprland border and GTK.
 
 ## Verified Platforms
 
@@ -69,7 +69,7 @@ KOX-OS/
 | Visual theme picker | `kox theme` / `SUPER+SHIFT+T` (full cascade: accent, wallpaper, borders, GTK) |
 | Accent only | `kox theme pink` / `kox theme blue` (also rice names: dracula, everforest, …) |
 | Visual wallpaper picker | `kox wallpaper` / `SUPER+SHIFT+W` (applies via Hyprpaper) |
-| Cursor theme picker | `kox cursor` / `SUPER+CTRL+SHIFT+C` (fuzzel; `hyprctl setcursor` + gsettings) |
+| Cursor theme picker | `kox cursor` / `SUPER+CTRL+SHIFT+C` (coverflow with per-theme cursor previews + live preview while browsing; `hyprctl setcursor` + gsettings) |
 | Bar style picker (minimal / dense / floating / accent-line / full) | `kox bar` |
 | Lock the session | `SUPER+CTRL+L` → `kox-lock` |
 | Change UI scale | `kox-scale <9-20>` (also `current`, `reset`, `apply`) |

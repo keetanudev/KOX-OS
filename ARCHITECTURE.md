@@ -232,7 +232,7 @@ Entry points:
 - `kox theme` → coverflow theme picker (fallback: fuzzel)
 - `kox theme <name>` → apply a named theme
 - `kox wallpaper` → coverflow wallpaper picker
-- `kox cursor` → cursor picker
+- `kox cursor` → coverflow cursor picker (fallback: fuzzel; live-previews each focused card, Esc reverts)
 - `kox bar` → bar-style picker (minimal/dense/floating/accent-line/full; `kox bar <name>`; `kox bar --restore`)
 
 **Bar rendering model (a): full ownership.** The active `kox bar` style renders
@@ -256,6 +256,7 @@ Coverflow:
 - IPC: environment variables in, a `/tmp` result file out.
 - Fallback: fuzzel with preview-card icons if Quickshell or the QML is missing.
 - Theme cards are ffmpeg-composited from each theme’s representative wallpaper; missing wallpapers degrade to an accent card, never a blank row.
+- Cursor cards are pure-stdlib-Python Xcursor previews (arrow, hand, text, wait, crosshair, h/v resize, move glyphs composited on a dark tile sheet) cached in `~/.cache/kox/pickers/cursors/*.png`; missing glyphs degrade to dim placeholders, never a blank row. Color-filter dots are hidden for cursor themes. Browsing live-previews the pointer (`--preview`, session legs only); Esc reverts via `--revert-preview`.
 
 `kox-theme` owns a seven-step cascade:
 
@@ -295,7 +296,7 @@ Direct accent-only palettes (`kox theme blue`, `kox theme pink`) use `themes/<na
 | `kox update` | detect the distro, check out `main` (Artix) or `arch-port` (Arch/CachyOS), `sudo pacman -Syu --noconfirm`, `git pull --ff-only origin <branch>`, then run `install.sh` with `KOX_ASSUME_DEFAULTS=1` and verify the Hyprland animation runtime |
 | `kox theme [name]` | coverflow picker, or apply a named theme |
 | `kox wallpaper [path]` | coverflow wallpaper picker |
-| `kox cursor` | cursor picker |
+| `kox cursor` | coverflow cursor picker (with per-theme cursor previews + live preview); applies via `hyprctl setcursor` + gsettings |
 | `kox bar [name\|--restore]` | bar-style picker; render + atomically swap waybar config/style; SIGUSR2 reload; state in `~/.config/kox/pickers/bar` |
 | `kox scale <9-20\|current\|reset\|apply>` | UI scale |
 | `kox lock` | exec `kox-lock` |
