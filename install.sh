@@ -1720,10 +1720,12 @@ install_system_files() {
     local rule_src="$REPO_DIR/etc/polkit-1/rules.d/49-kox-network.rules"
     local rule_dst="/etc/polkit-1/rules.d/49-kox-network.rules"
 
-    # NetworkManager's stock polkit rule only allows the wheel group, and
-    # K.OX runs no polkit authentication agent inside the Hyprland session.
+    # NetworkManager's stock polkit rule only allows the wheel group.
     # Without this rule every Wi-Fi connect/forget from the panel fails with
     # "Insufficient privileges". The network group is the intended gate.
+    # (The polkit-gnome agent autostarted from hypr/autostart.lua covers
+    # interactive auth such as udisks LUKS unlock; this rule keeps panel
+    # network actions prompt-free.)
     if [[ -f "$rule_src" ]]; then
         if sudo install -Dm644 -o root -g root "$rule_src" "$rule_dst"; then
             ok "Installed NetworkManager polkit rule."
@@ -1735,10 +1737,10 @@ install_system_files() {
     fi
 
     # Arch/systemd only: some Arch logind policies require interactive
-    # authentication for suspend/power-off/reboot and the Hyprland session
-    # runs no polkit agent, so the power menu silently does nothing. The
-    # rule allows these actions for local sessions (an explicit, defensive
-    # counterpart to the default policy).
+    # authentication for suspend/power-off/reboot. The polkit-gnome agent
+    # autostarted from hypr/autostart.lua can answer those prompts now, but
+    # this rule keeps the power menu prompt-free for local sessions (an
+    # explicit, defensive counterpart to the default policy).
     if [[ "$INIT_SYSTEM" == systemd && "$DISTRO_FAMILY" == arch ]]; then
         local lr_src="$REPO_DIR/etc/polkit-1/rules.d/10-kox-login1-noauth.rules"
         local lr_dst="/etc/polkit-1/rules.d/10-kox-login1-noauth.rules"

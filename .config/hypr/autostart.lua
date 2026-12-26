@@ -70,6 +70,10 @@ hl.on("hyprland.start", function()
     -- Removable drives: automount, no tray, no notifications
     hl.exec_cmd("udiskie --automount --no-notify --no-tray")
 
+    -- Polkit authentication agent: required for password prompts from
+    -- udisks (unlocking LUKS drives), NetworkManager, systemd, etc.
+    hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
+
     -- Wallpaper daemon
     hl.exec_cmd("hyprpaper")
 
