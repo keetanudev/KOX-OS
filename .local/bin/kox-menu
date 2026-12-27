@@ -134,7 +134,7 @@ cmd_root() {
     done
     local choice
     choice="$(printf '%s' "$list" | fuzzel --dmenu --prompt="" \
-        --placeholder="Go…" --only-match 2>/dev/null)" || return 0
+        --placeholder="Go…" --only-match --minimal-lines 2>/dev/null)" || return 0
     [[ -n "$choice" ]] || return 0
     target="${root_map[$choice]:-}"
     case "$target" in
@@ -153,7 +153,7 @@ cmd_pick() { # cmd_pick [section]
     build_list "$only"
     [[ -n "$MENU_TEXT" ]] || return 0
     choice="$(printf '%s' "$MENU_TEXT" \
-        | fuzzel --dmenu --prompt="" --placeholder="Go…" --only-match 2>/dev/null)" || return 0
+        | fuzzel --dmenu --prompt="" --placeholder="Go…" --only-match --minimal-lines 2>/dev/null)" || return 0
     [[ -n "$choice" ]] || return 0
     id="${LABEL_TO_ID[$choice]:-}"
     [[ -n "$id" ]] || return 0   # unknown line: logged no-op (C15)
