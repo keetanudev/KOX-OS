@@ -72,7 +72,7 @@ printf -- '===CALL===\\n' >> "$WORK/in.txt"
 cat >> "$WORK/in.txt"
 if [[ ! -e "$WORK/queue-done" ]]; then
   touch "$WORK/queue-done"
-  printf 'Search everything…\\n'
+  printf '󰍉  Search everything…\\n'
 fi
 exit 0
 EOF

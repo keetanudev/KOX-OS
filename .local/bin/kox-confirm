@@ -12,6 +12,6 @@ label="${1:?usage: kox-confirm <action-label>}"
 [[ -n "${WAYLAND_DISPLAY:-}" ]] || exit 1
 command -v fuzzel >/dev/null 2>&1 || exit 1
 
-choice="$(printf '%s\n' 'Cancel' "Confirm $label" \
+choice="$(printf '%s\n' '✕  Cancel' "✓  Confirm $label" \
     | fuzzel --dmenu --prompt="$label? " --placeholder="Cancel is safe" 2>/dev/null)" || exit 1
-[[ "$choice" == "Confirm $label" ]]
+[[ "$choice" == "✓  Confirm $label" ]]

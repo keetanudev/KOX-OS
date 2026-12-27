@@ -1,7 +1,7 @@
 # kox-menu data (owner: kox-menu, O-13). Format: label|action-id.
 # Labels are display text only; execution comes from kox-menu's table (C15).
 # logout/reboot/poweroff additionally pass kox-confirm (C16).
-Lock|system.lock
-Log out|system.logout
-Reboot|system.reboot
-Power off|system.poweroff
+󰌾  Lock|system.lock
+󰍽  Log out|system.logout
+󰐐  Reboot|system.reboot
+󰐥  Power off|system.poweroff

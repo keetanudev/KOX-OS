@@ -1,9 +1,9 @@
 # kox-menu data (owner: kox-menu, O-13). Format: label|action-id.
 # Each set row opens its preview; installation runs interactively in
 # a visible terminal (C20). Search rows open repo/AUR search (C20).
-Media codecs|install.media
-Development tools|install.dev
-Fonts & icons|install.fonts
-System utilities|install.utils
-Search Arch packages…|install.search
-Search AUR packages (yay)…|install.aursearch
+󰆘  Media codecs|install.media
+󰌌  Development tools|install.dev
+󰔎  Fonts & icons|install.fonts
+󰓓  System utilities|install.utils
+󰍉  Search Arch packages…|install.search
+󰆘  Search AUR packages (yay)…|install.aursearch

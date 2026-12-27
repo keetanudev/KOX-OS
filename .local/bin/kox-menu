@@ -21,15 +21,15 @@ DATA_DIR="${KOX_MENU_DATA_DIR:-$HOME/.local/share/kox/menu.d}"
 SECTION_ORDER=(style setup system install learn)
 # Approved root tree (M3): section entries only, plus direct actions.
 ROOT_ENTRIES=(
-    'Apps|root.apps'
-    'Learn|__section_learn__'
-    'Style|__section_style__'
-    'Setup|__section_setup__'
-    'Install|__section_install__'
-    'Update|system.update'
-    'About|root.about'
-    'System|__section_system__'
-    'Search everything…|__flat__'
+    '󰀻  Apps|root.apps'
+    '󰋔  Learn|__section_learn__'
+    '󰔎  Style|__section_style__'
+    '󰓓  Setup|__section_setup__'
+    '󰆘  Install|__section_install__'
+    '󰑐  Update|system.update'
+    '󰋼  About|root.about'
+    '󰐥  System|__section_system__'
+    '󰍉  Search everything…|__flat__'
 )
 
 # --- action table: id -> argv words (repo-owned; the ONLY executables) ---
@@ -133,8 +133,8 @@ cmd_root() {
         root_map["$label"]="$target"
     done
     local choice
-    choice="$(printf '%s' "$list" | fuzzel --dmenu --prompt="KOX: " \
-        --placeholder="KOX Menu" --only-match 2>/dev/null)" || return 0
+    choice="$(printf '%s' "$list" | fuzzel --dmenu --prompt="› " \
+        --placeholder="Go…" --only-match 2>/dev/null)" || return 0
     [[ -n "$choice" ]] || return 0
     target="${root_map[$choice]:-}"
     case "$target" in
@@ -153,7 +153,7 @@ cmd_pick() { # cmd_pick [section]
     build_list "$only"
     [[ -n "$MENU_TEXT" ]] || return 0
     choice="$(printf '%s' "$MENU_TEXT" \
-        | fuzzel --dmenu --prompt="KOX: " --placeholder="KOX Menu" --only-match 2>/dev/null)" || return 0
+        | fuzzel --dmenu --prompt="› " --placeholder="Go…" --only-match 2>/dev/null)" || return 0
     [[ -n "$choice" ]] || return 0
     id="${LABEL_TO_ID[$choice]:-}"
     [[ -n "$id" ]] || return 0   # unknown line: logged no-op (C15)
