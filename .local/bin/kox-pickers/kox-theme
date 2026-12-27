@@ -240,7 +240,8 @@ apply_spec() { # $1 = spec line
   if [[ -f "$HOME/.config/fuzzel/fuzzel.ini" ]] && sed -i -E \
     -e "s/^prompt[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/prompt=${acc}ff/" \
     -e "s/^match[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/match=${acc}ff/" \
-    -e "s/^selection[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/selection=${acc}d9/" \
+    -e "s/^selection[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/selection=394247ff/" \
+    -e "s/^selection-text[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/selection-text=${acc}ff/" \
     "$HOME/.config/fuzzel/fuzzel.ini"; then
     steps=$((steps + 1))
   fi
@@ -532,7 +533,8 @@ apply_preview_spec() { # $1 = spec line — preview tier only (see header)
     sed -i -E \
       -e "s/^prompt[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/prompt=${acc}ff/" \
       -e "s/^match[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/match=${acc}ff/" \
-      -e "s/^selection[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/selection=${acc}d9/" \
+      -e "s/^selection[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/selection=394247ff/" \
+    -e "s/^selection-text[[:space:]]*=[[:space:]]*[0-9a-fA-F]{6,8}$/selection-text=${acc}ff/" \
       "$HOME/.config/fuzzel/fuzzel.ini" || true
   fi
 
