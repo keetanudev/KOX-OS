@@ -73,7 +73,7 @@ end
 -- spawning a fresh fuzzel per level, and a fade-out/fade-in pair reads
 -- as a broken blink between levels. Instant swaps feel continuous.
 -- Mako slides in from the right and exits the same way.
-hl.layer_rule({ match = { namespace = "fuzzel" }, animation = "none" })
+hl.layer_rule({ match = { namespace = "fuzzel" }, no_anim = true })
 hl.layer_rule({ match = { namespace = "notifications" }, animation = "slide right" })
 hl.animation({
     leaf = "layers",
