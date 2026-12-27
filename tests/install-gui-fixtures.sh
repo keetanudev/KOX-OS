@@ -69,6 +69,13 @@ cat > "$STUB/notify-helper" <<'EOF'
 printf 'notify-helper:%s\n' "$*" >> "$KOX_STUB_LOG"
 cat "$KOX_STUB_NOTIFY_KEY" 2>/dev/null || printf 'dismiss\n'
 EOF
+cat > "$STUB/foot" <<'EOF'
+#!/usr/bin/env bash
+printf 'foot:%s
+' "$*" >> "$KOX_STUB_LOG"
+exit 0
+EOF
+chmod +x "$STUB/foot"
 chmod +x "$STUB"/pacman "$STUB"/sudo "$STUB"/fuzzel "$STUB"/notify-send \
          "$STUB"/makoctl "$STUB"/kox "$STUB"/notify-helper
 
@@ -129,52 +136,46 @@ grep -Fq 'sudo:' "$KOX_STUB_LOG" \
     && bad "preview: selecting a package must not install" \
     || ok "preview: package selection is view-only"
 
-# ---- install happy path: confirm shows exact command, spawn, progress -----
-queue 'Install Media codecs…' \
-      'Confirm Install Media codecs (5): pacman -S --needed ffmpeg mpv vlc yt-dlp mediainfo'
+# ---- install happy path (M2): visible terminal, interactive pacman --------
+queue 'Install Media codecs…'
 run_install preview media >/dev/null 2>&1
-wait_log 'sudo:-A pacman -S --needed --noconfirm ffmpeg mpv vlc yt-dlp mediainfo' \
-    && ok "install: sudo -A pacman spawned with exact package list" \
-    || bad "install: sudo spawn (tail: $(tail -3 "$KOX_STUB_LOG" | tr '\n' ';'))"
-sleep 0.5
-grep -Fq 'askpass=' "$KOX_STUB_LOG" && ! grep -Fq 'askpass=<unset>' "$KOX_STUB_LOG" \
-    && ok "install: SUDO_ASKPASS wired (kox-sudo askpass)" || bad "install: askpass env"
-grep -Fq 'notify-send:-t 0 -p Installing Media codecs' "$KOX_STUB_LOG" \
-    && ok "progress: ongoing notification with explicit expire-time" \
-    || bad "progress: ongoing notification"
-wait_log 'makoctl:menu fuzzel --dmenu' \
-    && ok "progress: completion actions via makoctl menu fuzzel" \
-    || bad "progress: makoctl menu"
-grep -Fq 'notify-helper:Installed Media codecs' "$KOX_STUB_LOG" \
-    && ok "progress: completion notification sent" || bad "progress: completion notify"
-for aur in spotify inter-font visual-studio-code-bin; do
-    grep -Fq "sudo:.*$aur" "$KOX_STUB_LOG" 2>/dev/null || true
-done
-if grep -E 'sudo:.*(spotify|inter-font|visual-studio-code-bin)' "$KOX_STUB_LOG" >/dev/null; then
-    bad "AUR: never in the sudo pacman command"
+wait_log 'foot:--app-id=kox-term --title=KOX: Install Media codecs sh -c sudo pacman -S --needed ffmpeg mpv vlc yt-dlp mediainfo' \
+    && ok "install: terminal spawned with interactive sudo pacman (exact list)" \
+    || bad "install: terminal spawn (tail: $(tail -3 "$KOX_STUB_LOG" | tr '\n' ';'))"
+if grep -E 'foot:.*--noconfirm' "$KOX_STUB_LOG" >/dev/null; then
+    bad "install: --noconfirm must NOT be used (interactive terminal)"
 else
-    ok "AUR: never in the sudo pacman command"
+    ok "install: no --noconfirm (pacman prompts in terminal)"
 fi
-ls "$WORK"/runtime/install-media-*.log >/dev/null 2>&1 \
-    && ok "install: log file created in runtime dir" || bad "install: log file"
+grep -Fq 'Press Enter to close' "$KOX_STUB_LOG" \
+    && ok "install: stay-open wrapper present" || bad "install: stay-open wrapper"
+if grep -qE 'notify-send:|makoctl:' "$KOX_STUB_LOG"; then
+    bad "install: no mako notifications on the terminal path"
+else
+    ok "install: no notification calls on the terminal path"
+fi
+if grep -E 'foot:.*(spotify|inter-font|visual-studio-code-bin)' "$KOX_STUB_LOG" >/dev/null; then
+    bad "AUR: never in the terminal pacman command"
+else
+    ok "AUR: never in the terminal pacman command"
+fi
 
-# ---- cancel path ------------------------------------------------------------
-queue 'Install Media codecs…' 'Cancel'
-before="$(grep -c 'sudo:' "$KOX_STUB_LOG")"
+# ---- cancel path: Esc at preview spawns nothing ------------------------------
+queue ''
+before="$(grep -c 'foot:' "$KOX_STUB_LOG")"
 run_install preview media >/dev/null 2>&1
-sleep 0.5
-after="$(grep -c 'sudo:' "$KOX_STUB_LOG")"
+sleep 0.3
+after="$(grep -c 'foot:' "$KOX_STUB_LOG")"
 [[ "$before" -eq "$after" ]] \
-    && ok "confirm: Cancel = no spawn" || bad "confirm: Cancel no-op"
+    && ok "preview Esc: no terminal spawn" || bad "preview Esc no-op"
 
 # ---- unavailable package excluded with WARN ----------------------------------
-queue 'Confirm Install badset (2): pacman -S --needed ffmpeg mpv'
 run_install install badset >/dev/null 2>$WORK/stderr.txt
 grep -Fq 'WARN unavailable package skipped: notherpkg' "$WORK/stderr.txt" \
     && ok "verify: unavailable pkg warned+skipped" || bad "verify: WARN skip ($(cat "$WORK/stderr.txt"))"
-wait_log 'sudo:-A pacman -S --needed --noconfirm ffmpeg mpv' \
-    && ok "verify: command excludes unavailable pkg" || bad "verify: excluded command"
-sleep 0.5
+wait_log 'foot:--app-id=kox-term --title=KOX: Install badset sh -c sudo pacman -S --needed ffmpeg mpv' \
+    && ok "verify: terminal command excludes unavailable pkg" || bad "verify: excluded command"
+sleep 0.3
 
 # ---- log viewer -----------------------------------------------------------------
 printf 'line one\nline two ERROR here\n' > "$WORK/sample.log"
@@ -187,24 +188,18 @@ grep -Fq 'line one' "$KOX_STUB_FUZZEL_IN" \
 base_env "$ROOT/.local/bin/kox-view-log" "$WORK/nope.log" >/dev/null 2>&1; [[ $? -eq 1 ]] \
     && ok "view-log: missing file -> exit 1" || bad "view-log missing file"
 
-# ---- update GUI: wraps kox update, summary parsed --------------------------------
-printf 'summary\n' > "$KOX_STUB_NOTIFY_KEY"
-queue 'Updating System Packages...'
+# ---- update GUI (M2): visible terminal, kox update speaks ---------------------
+# Reset notification counters are irrelevant now: assert terminal spawn
+# and ZERO notify-send/makoctl calls attributable to the update path by
+# checking the foot line and that no new notify lines appeared.
+n_notify_before="$(grep -c 'notify-send:' "$KOX_STUB_LOG" || true)"
 base_env "$ROOT/.local/bin/kox-update-gui" >/dev/null 2>&1
-grep -Fq 'kox:update' "$KOX_STUB_LOG" \
-    && ok "update-gui: wraps real kox update (stubbed binary)" || bad "update-gui wrap"
-ls "$WORK"/runtime/update-*.summary.txt >/dev/null 2>&1 \
-    && grep -Fq 'Updating System Packages' "$WORK"/runtime/update-*.summary.txt \
-    && ok "update-gui: summary parsed from log markers" || bad "update-gui summary parse"
-grep -Fq 'Updating System Packages' "$KOX_STUB_FUZZEL_IN" \
-    && ok "update-gui: View summary renders parsed summary" || bad "update-gui summary view"
-printf 'dismiss\n' > "$KOX_STUB_NOTIFY_KEY"
-touch "$KOX_STUB_KOXFAIL"
-queue ''
-base_env "$ROOT/.local/bin/kox-update-gui" >/dev/null 2>&1
-rm -f "$KOX_STUB_KOXFAIL"
-grep -Fq 'notify-helper:Update failed' "$KOX_STUB_LOG" \
-    && ok "update-gui: failed update -> failure notification" || bad "update-gui failure path"
+grep -Eq 'foot:.*kox update' "$KOX_STUB_LOG" || wait_log 'foot:--app-id=kox-term --title=KOX: Update sh -c' \
+    && ok "update-gui: spawns terminal running kox update" || bad "update-gui terminal spawn"
+n_notify_after="$(grep -c 'notify-send:' "$KOX_STUB_LOG" || true)"
+[[ "$n_notify_before" -eq "$n_notify_after" ]] \
+    && ok "update-gui: no notification flow (terminal is the surface)" \
+    || bad "update-gui notification-free"
 
 # ---- menu integration --------------------------------------------------------------
 queue 'Install › Media codecs'
@@ -214,8 +209,8 @@ grep -Fq 'System › Update KOX' "$KOX_STUB_FUZZEL_IN" \
     && ok "menu root: Install section + Update row present" || bad "menu root install rows"
 queue ''
 run_menu exec system.update >/dev/null 2>&1
-grep -Fq 'kox:update' "$KOX_STUB_LOG" \
-    && ok "menu exec system.update -> kox-update-gui runs kox update" || bad "exec system.update"
+grep -Eq 'foot:.*kox update' "$KOX_STUB_LOG" \
+    && ok "menu exec system.update -> terminal kox update" || bad "exec system.update"
 
 # ---- set data sanity (stubbed pacman -Si over every official pkg) -------------------
 allok=1

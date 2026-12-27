@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# kox-run-visible <title> <cmd...> — run a privileged/long operation in
+# a visible terminal window (v2.1 M2, contract C20).
+#
+# The terminal IS the confirm/progress surface: pacman/sudo prompt
+# interactively inside it (no --noconfirm, no askpass detour), output
+# is live, and the window stays open after completion ("Press Enter
+# to close…") so failures are readable. Initiation never requires
+# typing a shell command (C20 amends C11): the caller is a menu entry.
+#
+# Terminal probe (2026-12-27): deployed terminal is foot
+# (~/.config/hypr/defaults.lua terminal="foot"; kitty/alacritty
+# absent despite a shipped kitty.conf). foot syntax used here:
+#   foot --app-id=kox-term --title="KOX: <title>" sh -c '<cmd>; …read…'
+# If foot is absent, falls back to the repo's kox-terminal launcher
+# with the same flags (foot-compatible assumption); if neither
+# exists, fails closed with a clear error.
+#
+# Seam: KOX_TERM_BIN forces the terminal binary (fixtures).
+set -u
+
+title="${1:-KOX}"
+shift || true
+[[ $# -gt 0 ]] || { printf 'usage: kox-run-visible <title> <cmd...>\n' >&2; exit 2; }
+
+# Build the inner shell command with %q quoting so argv survives intact.
+inner=""
+for a in "$@"; do
+    printf -v q '%q' "$a"
+    inner+="$q "
+done
+inner="${inner% }"
+inner+="; rc=\$?; printf '\\nExited %s. Press Enter to close…' \"\$rc\"; read _; exit \$rc"
+
+term="${KOX_TERM_BIN:-}"
+if [[ -z "$term" ]]; then
+    if command -v foot >/dev/null 2>&1; then
+        term="foot"
+    elif command -v kox-terminal >/dev/null 2>&1; then
+        term="kox-terminal"
+    else
+        printf 'kox-run-visible: no terminal available (foot/kox-terminal missing)\n' >&2
+        exit 1
+    fi
+fi
+
+setsid "$term" --app-id=kox-term --title="KOX: $title" sh -c "$inner" \
+    >/dev/null 2>&1 < /dev/null &
+exit 0

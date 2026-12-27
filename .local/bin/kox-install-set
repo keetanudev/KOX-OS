@@ -4,9 +4,9 @@
 #   list                 set labels (menu integration aid)
 #   preview <set-id>     fuzzel list: official pkgs, AUR pkgs labelled,
 #                        final "Install <set>…" entry -> install flow
-#   install <set-id>     verify (pacman -Si) -> kox-confirm showing the
-#                        exact command -> detached sudo pacman run with
-#                        mako progress + completion actions (D7)
+#   install <set-id>     verify (pacman -Si) -> visible terminal running
+#                        interactive `sudo pacman -S --needed <pkgs>`
+#                        (M2/C20: terminal is the confirm surface)
 #
 # Package lists: $KOX_PACKAGE_SETS_DIR/<id>.txt (official, one per
 # line) and <id>.aur.txt (AUR, detect-only — NEVER auto-installed,
@@ -24,11 +24,6 @@ SETS_DIR="${KOX_PACKAGE_SETS_DIR:-$HOME/.local/share/kox/package-sets}"
 RUNTIME_DIR="${KOX_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kox}"
 NOTIFY_HELPER="${KOX_NOTIFY_HELPER:-$SELF_DIR/kox-notify-actions}"
 mkdir -p -- "$RUNTIME_DIR" 2>/dev/null || true
-
-notify_plain() { # notify_plain <id-out-var?> <title> <body> — prints mako id if any
-    command -v notify-send >/dev/null 2>&1 || return 0
-    notify-send -t 0 -p "$1" "$2" 2>/dev/null || true
-}
 
 read_lines() { # read_lines <file> — non-comment non-empty lines
     [[ -r "$1" ]] || return 0
@@ -54,36 +49,6 @@ available_pkgs() { # echoes verified-available official pkgs, one per line
             printf 'kox-install-set: WARN unavailable package skipped: %s\n' "$p" >&2
         fi
     done
-}
-
-present_completion_menu() { # present_completion_menu <title> <body> <logfile> <retry-cmd...>
-    # D7: actions attached via kox-notify-actions; presented through
-    # `makoctl menu fuzzel --dmenu`. Echoes chosen key's dispatch:
-    #   view -> kox-view-log, retry -> re-run "$@" , dismiss/none -> nothing
-    local title="$1" body="$2" logfile="$3"; shift 3
-    local result="$RUNTIME_DIR/.notify-result.$$"
-    rm -f "$result"
-    "$NOTIFY_HELPER" "$title" "$body" \
-        'view=View log' 'retry=Retry' 'dismiss=Dismiss' \
-        > "$result" 2>/dev/null &
-    local helper_pid=$!
-    sleep 0.3
-    if command -v makoctl >/dev/null 2>&1; then
-        makoctl menu fuzzel --dmenu >/dev/null 2>&1 || true
-    fi
-    # Wait briefly for the helper's activation callback to land.
-    local i=0
-    while (( i < 50 )) && ! kill -0 "$helper_pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
-    [[ -r "$result" ]] || { kill "$helper_pid" 2>/dev/null; rm -f "$result"; return 0; }
-    local key=""
-    key="$(cat "$result" 2>/dev/null)"
-    rm -f "$result"
-    case "$key" in
-        view)   "$SELF_DIR/kox-view-log" "$logfile" >/dev/null 2>&1 || true ;;
-        retry)  "$@" ;;
-        *)      : ;;  # dismiss / timeout / unknown: nothing
-    esac
-    return 0
 }
 
 cmd_list() {
@@ -116,50 +81,19 @@ cmd_preview() {
 }
 
 cmd_install() {
+    # M2/C20: the visible terminal is the confirm+progress surface.
+    # No kox-confirm, no askpass, no --noconfirm, no detached worker:
+    # sudo+pacman prompt interactively inside the terminal window,
+    # which stays open on failure/success until Enter.
     local id="${1:-}"
     [[ -n "$id" ]] || { printf 'usage: kox-install-set install <set-id>\n' >&2; return 2; }
-    local label pkgs_str pkgs
+    local label pkgs
     label="$(set_label "$id")"
     pkgs="$(available_pkgs <<< "$(read_lines "$SETS_DIR/$id.txt")")"
-    [[ -n "$pkgs" ]] || { notify_plain "KOX Install" "No available packages in set: $label"; return 1; }
-    pkgs_str="$(printf '%s' "$pkgs" | tr '\n' ' ' | sed 's/ *$//')"
-    local n
-    n="$(printf '%s\n' "$pkgs" | wc -l)"
-    local cmdline="pacman -S --needed $pkgs_str"
-    # C16 confirm: kox-confirm lists Cancel first; the exact command is
-    # in the confirm label (and again as the log's first line).
-    if ! "$SELF_DIR/kox-confirm" "Install $label ($n): $cmdline"; then
-        return 0   # cancel: no-op
-    fi
-    local epoch logfile
-    epoch="$(date +%s)"
-    logfile="$RUNTIME_DIR/install-$id-$epoch.log"
-    printf 'command: sudo -A %s\n' "$cmdline" > "$logfile"
-    # Detached worker (`_run`) so the menu returns immediately.
-    setsid bash "$SELF_DIR/kox-install-set" _run "$id" "$label" "$logfile" $pkgs_str \
-        >/dev/null 2>&1 < /dev/null &
-    return 0
-}
-
-cmd_run() { # _run <set-id> <label> <logfile> <pkgs...>
-    local id="$1" label="$2" logfile="$3"; shift 3
-    local -a pkgs=("$@")
-    local ongoing_id=""
-    ongoing_id="$(notify_plain "Installing $label…" "(${#pkgs[@]} packages) ${pkgs[*]}")"
-    local rc=0
-    SUDO_ASKPASS="$SELF_DIR/kox-sudo" sudo -A pacman -S --needed --noconfirm "${pkgs[@]}" \
-        >> "$logfile" 2>&1 || rc=$?
-    if [[ -n "$ongoing_id" ]] && command -v makoctl >/dev/null 2>&1; then
-        makoctl dismiss -n "$ongoing_id" >/dev/null 2>&1 || true
-    fi
-    if (( rc == 0 )); then
-        present_completion_menu "Installed $label" "${#pkgs[@]} packages installed. Log: $logfile" \
-            "$logfile" bash "$SELF_DIR/kox-install-set" install "$id"
-    else
-        present_completion_menu "Install failed: $label" "pacman exited $rc. Log: $logfile" \
-            "$logfile" bash "$SELF_DIR/kox-install-set" install "$id"
-    fi
-    return 0
+    [[ -n "$pkgs" ]] || { printf 'kox-install-set: no available packages in set %s\n' "$label" >&2; return 1; }
+    local -a pkg_list=()
+    while IFS= read -r p; do [[ -n "$p" ]] && pkg_list+=("$p"); done <<< "$pkgs"
+    "$SELF_DIR/kox-run-visible" "Install $label" sudo pacman -S --needed "${pkg_list[@]}"
 }
 
 usage() {
@@ -171,7 +105,6 @@ main() {
         list)     cmd_list ;;
         preview)  cmd_preview "${2:-}" ;;
         install)  cmd_install "${2:-}" ;;
-        _run)     shift; cmd_run "$@" ;;
         *)        usage; return 2 ;;
     esac
 }
