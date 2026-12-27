@@ -13,7 +13,6 @@ set -u
 [[ -n "${WAYLAND_DISPLAY:-}" ]] || exit 1
 command -v fuzzel >/dev/null 2>&1 || exit 1
 
-SELF_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 list=""
 if [[ -n "${KOX_PKG_SEARCH_CACHE:-}" && -r "$KOX_PKG_SEARCH_CACHE" ]]; then
     list="$(cat "$KOX_PKG_SEARCH_CACHE")"
@@ -25,4 +24,4 @@ fi
 choice="$(printf '%s\n' "$list" | fuzzel --dmenu \
     --prompt="Arch packages: " --placeholder="Search Arch packages" 2>/dev/null)" || exit 0
 [[ "$choice" =~ ^[a-z0-9@._+-]+$ ]] || exit 0
-exec "$SELF_DIR/kox-run-visible" "Install $choice" sudo pacman -S --needed "$choice"
+exec kox-run-visible "Install $choice" sudo pacman -S --needed "$choice"

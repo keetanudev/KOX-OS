@@ -31,6 +31,25 @@ check_contains() {
   if grep -Fq "$2" "$1"; then ok "$3"; else bad "$3 (missing: $2)"; fi
 }
 
+# H2 no-leak snapshot: hash the live trees the suite must never touch.
+# (The old no-session assert demanded the live manifest NOT EXIST — a
+# bogus check, since a real deploy legitimately creates one; absence
+# failed for five phases while the actual invariant is "unchanged".)
+live_snapshot() {
+  # KOX-owned trees only: a whole-~/.config hash would chase unrelated
+  # live churn (e.g. the user's running browser rewriting its profile).
+  local d
+  { for d in "$HOME/.local/state/kox" "$HOME/.local/share/kox" \
+             "$HOME/.config/hypr" "$HOME/.config/waybar" "$HOME/.config/fuzzel" \
+             "$HOME/.config/mako" "$HOME/.config/foot" "$HOME/.config/kitty" \
+             "$HOME/.config/kox" "$HOME/.config/kox-panel" \
+             "$HOME/.config/kox-pickers" "$HOME/.config/quickshell"; do
+      [[ -d "$d" ]] && find "$d" -type f 2>/dev/null
+    done | sort | xargs -r sha256sum 2>/dev/null; } \
+    | sha256sum | cut -d' ' -f1
+}
+LIVE_BEFORE="$(live_snapshot)"
+
 cleanup() {
   # Kill any fixture panel that somehow stayed up (unique home paths).
   pkill -f "$WORK/home-real/.local/bin/kox-panel" 2>/dev/null || true
@@ -358,6 +377,7 @@ grep -q '^deployed_at=[0-9]' "$H_REAL/.local/state/kox/manifest" && ok "manifest
 [[ -z "$(find "$H_REAL/.local/state/kox" -name '.manifest.*' 2>/dev/null)" ]] && ok "manifest atomic (no temp leftovers)" || bad "manifest temp leftovers"
 
 echo "== manifest no-session -> UNVERIFIED (sourced function) =="
+live_manifest_before="$(sha256sum < "$HOME/.local/state/kox/manifest" 2>/dev/null || echo absent)"
 H_NS="$WORK/home-nosess"
 mkdir -p "$H_NS"
 cat > "$STUBBIN/hyprctl-fail" <<'EOF'
@@ -382,7 +402,7 @@ chmod +x "$WORK/stubbin-fail/hyprctl"
   REPO_DIR="$TPL"
   write_deploy_manifest >/dev/null 2>&1
 )
-[[ ! -e "$HOME/.local/state/kox/manifest" ]] && ok "no-session fixture: live manifest untouched (no leak)" || bad "no-session fixture leaked a live manifest"
+[[ "$(sha256sum < "$HOME/.local/state/kox/manifest" 2>/dev/null)" == "$live_manifest_before" ]] && ok "no-session fixture: live manifest untouched (no leak)" || bad "no-session fixture leaked a live manifest"
 check_contains "$H_REAL/.local/state/kox/manifest" "bind_count=122" "no-session deploy still writes real STATIC bind_count"
 check_contains "$H_REAL/.local/state/kox/manifest" "bind_count_live=UNVERIFIED" "no-session live field UNVERIFIED (informational only)"
 
@@ -432,6 +452,12 @@ grep -q '^refuse_root()' "$TPL/install.sh" && [[ "$(grep -c 'refuse_root' "$TPL/
   && ok "refuse_root shared by preflight and dry-run (definition + 2 calls)" \
   || bad "refuse_root sharing"
 printf '  [note] actual root refusal UNVERIFIED — EUID is a bash builtin and root was not simulated\n'
+
+if [[ "$(live_snapshot)" == "$LIVE_BEFORE" ]]; then
+  ok "no-leak: live state/share/config trees unchanged by the whole suite"
+else
+  bad "no-leak: live tree changed during suite (fixture wrote outside sandbox)"
+fi
 
 echo "RESULT: pass=$PASS fail=$FAIL (work=$WORK)"
 [[ $FAIL -eq 0 ]]

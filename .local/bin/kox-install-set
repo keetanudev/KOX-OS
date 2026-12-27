@@ -16,13 +16,11 @@
 # text (C15). Internal `_run` is the detached worker.
 #
 # Seams (fixtures): KOX_PACKAGE_SETS_DIR, KOX_MENU_DATA_DIR (via
-# kox-menu), KOX_NOTIFY_HELPER, KOX_RUNTIME_DIR (log/state root).
+# kox-menu), KOX_RUNTIME_DIR (log/state root). Dispatch via PATH (C21).
 set -u
 
-SELF_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 SETS_DIR="${KOX_PACKAGE_SETS_DIR:-$HOME/.local/share/kox/package-sets}"
 RUNTIME_DIR="${KOX_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kox}"
-NOTIFY_HELPER="${KOX_NOTIFY_HELPER:-$SELF_DIR/kox-notify-actions}"
 mkdir -p -- "$RUNTIME_DIR" 2>/dev/null || true
 
 read_lines() { # read_lines <file> — non-comment non-empty lines
@@ -93,7 +91,7 @@ cmd_install() {
     [[ -n "$pkgs" ]] || { printf 'kox-install-set: no available packages in set %s\n' "$label" >&2; return 1; }
     local -a pkg_list=()
     while IFS= read -r p; do [[ -n "$p" ]] && pkg_list+=("$p"); done <<< "$pkgs"
-    "$SELF_DIR/kox-run-visible" "Install $label" sudo pacman -S --needed "${pkg_list[@]}"
+    kox-run-visible "Install $label" sudo pacman -S --needed "${pkg_list[@]}"
 }
 
 usage() {

@@ -8,6 +8,8 @@
 # kox update's own output, live, in a window that stays open.
 set -u
 
-SELF_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-KOX_BIN="${KOX_BIN:-$SELF_DIR/kox}"
-exec "$SELF_DIR/kox-run-visible" "Update" "$KOX_BIN" update
+# C21: dispatch-boundary resolution — bare names via PATH only, never
+# sibling-absolute paths (an absolute sibling path bypasses PATH stubs
+# and caused the M1 incident, ground-truth §20.1).
+KOX_BIN="${KOX_BIN:-kox}"
+exec kox-run-visible "Update" "$KOX_BIN" update

@@ -452,6 +452,26 @@ is retired (M2). `kox-confirm` (C16) is retained only for
 logout/reboot/poweroff. Amendments to C11 are limited to this
 surface; all other C11 reachability (keybind/menu/widget) stands.
 
+## C21. Dispatch-level stubbing (harness isolation contract)
+
+contract:dispatch-stubbing — any harness, audit, or fixture that
+executes a real repo script MUST stub at the dispatch boundary:
+PATH shims for every external actor the script can reach (pacman,
+sudo, foot/kitty terminals, hyprctl mutators, fuzzel, notify-send,
+and the `kox`/`kox-update-gui`/`kox-install-set` entry points
+themselves). Setting `HOME` or other env overrides alone is
+explicitly **insufficient** — env-scoping is not isolation (M1
+incident: an env-scoped audit briefly started a real `kox update`
+because the script resolved a sibling by absolute path, bypassing
+PATH). Corollary for shipped scripts: mutating entry points are
+resolved by bare name via PATH, never by sibling-absolute path
+(`$SELF_DIR/kox` and kin are forbidden outside the askpass
+self-reference). Every env var a script honours is exercised both
+set and unset by its fixtures (default-path rule). Fixtures must
+additionally prove containment: a hostile script attempting
+absolute-sibling dispatch is detected, and live KOX-owned trees are
+hash-snapshotted before/after suites (zero-residue rule).
+
 contract:caffeine-state — `kox-caffeine` is the sole writer of the
 caffeine state file (`$XDG_RUNTIME_DIR/kox/caffeine.state`:
 `off|on` + since-epoch; ownership O-8); waybar's `custom/caffeine`

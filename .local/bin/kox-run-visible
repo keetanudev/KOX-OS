@@ -46,4 +46,12 @@ fi
 
 setsid "$term" --app-id=kox-term --title="KOX: $title" sh -c "$inner" \
     >/dev/null 2>&1 < /dev/null &
+spawn_pid=$!
+# Fail-closed spawn verification (C21 era): a bogus/missing terminal
+# must surface as an error here, not a silently absent window.
+sleep 0.3
+if ! kill -0 "$spawn_pid" 2>/dev/null; then
+    printf 'kox-run-visible: terminal %s failed to start\n' "$term" >&2
+    exit 1
+fi
 exit 0

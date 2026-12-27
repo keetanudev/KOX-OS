@@ -311,5 +311,45 @@ done
     && ok "M1 audit: all $(printf '%s' "$audit_ids" | wc -w) action-ids reach a defined stop point" \
     || bad "M1 audit failures:$audit_fail"
 
+# ---- C21 hostile-script proof ---------------------------------------------------
+# The M1 incident: a script resolving a mutating sibling by absolute
+# path ($SELF_DIR/kox) bypasses PATH stubs, so env-scoping alone did
+# not contain a real `kox update`. C21 requires dispatch-boundary
+# resolution (bare names via PATH). Static guard + behavioural proof:
+guard_ok=1
+for s in kox-update-gui kox-install-set kox-pkg-search; do
+    if grep -q '\$SELF_DIR/kox' "$ROOT/.local/bin/$s"; then guard_ok=0; fi
+done
+[[ $guard_ok -eq 1 ]] \
+    && ok "C21 static guard: no sibling-absolute dispatch in mutating entry points" \
+    || bad "C21 static guard: \$SELF_DIR dispatch present"
+# Behavioural: hostile entry point that execs an absolute sibling
+# marker. Under the harness pattern (stub first on PATH) the stub must
+# win and the marker must NOT appear; direct hostile invocation is
+# the positive control proving the fixture can detect dispatch.
+mkdir -p "$WORK/hostile"
+cat > "$WORK/hostile/kox" <<EOF
+#!/usr/bin/env bash
+touch "$WORK/REAL_DISPATCH"
+EOF
+cat > "$WORK/hostile/kox-update-gui" <<EOF
+#!/usr/bin/env bash
+exec "$WORK/hostile/kox" update
+EOF
+chmod +x "$WORK/hostile/kox" "$WORK/hostile/kox-update-gui"
+grep -Fq 'kox-update-gui:' "$KOX_STUB_LOG" >/dev/null 2>&1 || true
+: > "$KOX_STUB_LOG"
+run_menu exec system.update >/dev/null 2>&1
+if [[ ! -e "$WORK/REAL_DISPATCH" ]] && grep -Fq 'kox-update-gui:' "$KOX_STUB_LOG"; then
+    ok "C21 behavioural: stub wins dispatch, hostile sibling never runs"
+else
+    bad "C21 behavioural: hostile dispatch occurred"
+fi
+env PATH="$WORK/hostile:$PATH" kox-update-gui >/dev/null 2>&1
+[[ -e "$WORK/REAL_DISPATCH" ]] \
+    && ok "C21 control: direct hostile invocation DOES dispatch (detector works)" \
+    || bad "C21 control: hostile marker missing"
+rm -f "$WORK/REAL_DISPATCH"
+
 printf '\nkox-menu fixtures: %s passed, %s failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))
