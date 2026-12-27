@@ -69,9 +69,11 @@ for _, leaf in ipairs({ "windows", "windowsIn", "windowsOut", "workspaces" }) do
     })
 end
 
--- Fuzzel fades quickly; Mako slides in from the right and exits the same way.
--- Layer rules inherit the shared 200 ms speed and OutExpo curve below.
-hl.layer_rule({ match = { namespace = "fuzzel" }, animation = "fade" })
+-- Fuzzel has NO layer animation: the KOX menu drills root -> section by
+-- spawning a fresh fuzzel per level, and a fade-out/fade-in pair reads
+-- as a broken blink between levels. Instant swaps feel continuous.
+-- Mako slides in from the right and exits the same way.
+hl.layer_rule({ match = { namespace = "fuzzel" }, animation = "none" })
 hl.layer_rule({ match = { namespace = "notifications" }, animation = "slide right" })
 hl.animation({
     leaf = "layers",
