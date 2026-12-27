@@ -374,5 +374,53 @@ grep -Fq 'font=DejaVu Sans:size=9' "$WORK/fonthome/.config/foot/foot.ini" \
     && ok "font-picker: family written to foot+fuzzel (sizes preserved), state recorded" \
     || bad "font-picker apply"
 
+# ---- Live Hyprland signature discovery (stale runtime dir must lose) -----------
+# Regression: a leftover Hyprland runtime dir sorted BEFORE the live one
+# (..._1798357914 < ..._1798358067); `ls | head -1` handed Waybar the dead
+# signature and disabled hyprland/workspaces. The resolver must require a
+# live hyprland.lock PID (comm=Hyprland) + .socket.sock, not lexical order.
+HT="$WORK/hyprtest"
+mkdir -p "$HT/runtime/hypr/11cbc_111_stale" "$HT/runtime/hypr/11cbc_999_live" "$HT/bin"
+for d in 11cbc_111_stale 11cbc_999_live; do
+    python3 - "$HT/runtime/hypr/$d/.socket.sock" <<'PY'
+import socket, sys
+s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+s.bind(sys.argv[1])
+s.close()
+PY
+done
+printf '999999\nwayland-fake\n' > "$HT/runtime/hypr/11cbc_111_stale/hyprland.lock"
+python3 -c 'import ctypes,time; ctypes.CDLL(None).prctl(15,b"Hyprland",0,0,0); time.sleep(30)' &
+ht_pid=$!
+sleep 0.3  # let prctl(PR_SET_NAME) land before the lock PID is validated
+printf '%s\nwayland-fake\n' "$ht_pid" > "$HT/runtime/hypr/11cbc_999_live/hyprland.lock"
+cat > "$HT/bin/hyprctl" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' "$HYPRLAND_INSTANCE_SIGNATURE"
+EOF
+chmod +x "$HT/bin/hyprctl"
+ht_ok=1
+for script in kox-waybar-autostart kox-scale cachy-hyprctl kox-panel-autostart; do
+    def_line=$(grep -n '^live_hypr_sig() {' "$ROOT/.local/bin/$script" | head -1 | cut -d: -f1)
+    use_line=$(grep -n 'live_hypr_sig' "$ROOT/.local/bin/$script" | grep -v ':live_hypr_sig() {' | head -1 | cut -d: -f1)
+    [[ -n "$def_line" && -n "$use_line" && "$def_line" -lt "$use_line" ]] || ht_ok=0
+    for env_sig in "" "11cbc_111_stale"; do
+        got=$(env XDG_RUNTIME_DIR="$HT/runtime" PATH="$HT/bin:$PATH" \
+            HYPRLAND_INSTANCE_SIGNATURE="$env_sig" bash -c '
+                eval "$(sed -n "/^live_hypr_sig()/,/^}/p" "$1")"
+                live_hypr_sig' _ "$ROOT/.local/bin/$script")
+        [[ "$got" == "11cbc_999_live" ]] || ht_ok=0
+    done
+done
+got_script=$(env XDG_RUNTIME_DIR="$HT/runtime" PATH="$HT/bin:$PATH" \
+    HYPRLAND_INSTANCE_SIGNATURE="11cbc_111_stale" \
+    "$ROOT/.local/bin/cachy-hyprctl" layers)
+[[ "$got_script" == "11cbc_999_live" ]] || ht_ok=0
+kill "$ht_pid" 2>/dev/null || true
+wait "$ht_pid" 2>/dev/null || true
+[[ $ht_ok -eq 1 ]] \
+    && ok "hypr-sig: stale runtime dir ignored (live lock PID required) in all 4 consumers" \
+    || bad "hypr-sig: stale signature picked or definition after use"
+
 printf '\nkox-menu fixtures: %s passed, %s failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

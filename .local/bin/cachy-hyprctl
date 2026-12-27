@@ -12,29 +12,57 @@
 #
 # Use this instead of bare `hyprctl` in any waybar on-click / custom module.
 #
-# Resolution order (fastest first, no subprocess on the common path):
-#   1. HYPRLAND_INSTANCE_SIGNATURE already set and non-empty -> use it
-#   2. the instance socket dir under $XDG_RUNTIME_DIR/hypr/  (pure shell glob)
+# Resolution order:
+#   1. HYPRLAND_INSTANCE_SIGNATURE only if its socket exists AND its
+#      hyprland.lock PID is a live Hyprland (a stale inherited signature
+#      from before a compositor restart is rejected)
+#   2. scan $XDG_RUNTIME_DIR/hypr/*/ for that same live shape
 #   3. `hyprctl instances -j`                           (last resort)
 set -uo pipefail
 
-sig="${HYPRLAND_INSTANCE_SIGNATURE:-}"
+# Resolve the LIVE Hyprland instance signature. Runtime dirs from a previous
+# compositor can linger under $runtime/hypr and sort BEFORE the live one
+# (e.g. ..._1798357914 < ..._1798358067), so never trust `ls | head -n 1`.
+# A signature is accepted only when its .socket.sock exists and its
+# hyprland.lock PID is a live Hyprland; otherwise scan for that shape, then
+# fall back to `hyprctl instances -j`.
+live_hypr_sig() {
+    local runtime="${1:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}}"
+    local dir sig pid=""
+    sig="${HYPRLAND_INSTANCE_SIGNATURE:-}"
+    if [[ -n "$sig" && -S "$runtime/hypr/$sig/.socket.sock" && -r "$runtime/hypr/$sig/hyprland.lock" ]]; then
+        IFS= read -r pid < "$runtime/hypr/$sig/hyprland.lock" || pid=""
+        if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null &&
+            [[ "$(cat "/proc/$pid/comm" 2>/dev/null)" == "Hyprland" ]]; then
+            printf '%s\n' "$sig"
+            return 0
+        fi
+    fi
+    for dir in "$runtime"/hypr/*/; do
+        [[ -S "${dir}.socket.sock" && -r "${dir}hyprland.lock" ]] || continue
+        pid=""
+        IFS= read -r pid < "${dir}hyprland.lock" || pid=""
+        [[ -n "$pid" ]] || continue
+        kill -0 "$pid" 2>/dev/null || continue
+        [[ "$(cat "/proc/$pid/comm" 2>/dev/null)" == "Hyprland" ]] || continue
+        sig="${dir%/}"; sig="${sig##*/}"
+        printf '%s\n' "$sig"
+        return 0
+    done
+    if command -v hyprctl >/dev/null 2>&1; then
+        HYPRLAND_INSTANCE_SIGNATURE= hyprctl instances -j 2>/dev/null |
+            python3 -c 'import json,sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+if data:
+    print(data[0].get("instance", ""))' 2>/dev/null || true
+    fi
+    return 0
+}
 
-if [[ -z "$sig" ]]; then
-  runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
-  for sock in "$runtime"/hypr/*/.socket.sock; do
-    [[ -S "$sock" ]] || continue
-    sig="${sock%/.socket.sock}"
-    sig="${sig##*/}"
-    break
-  done
-fi
-
-if [[ -z "$sig" ]]; then
-  sig="$(hyprctl instances -j 2>/dev/null | python3 -c \
-    'import json,sys;d=json.load(sys.stdin);print(d[0].get("instance","") if d else "")' \
-    2>/dev/null || true)"
-fi
+sig="$(live_hypr_sig)"
 
 if [[ -z "$sig" ]]; then
   echo "cachy-hyprctl: no running Hyprland instance found" >&2

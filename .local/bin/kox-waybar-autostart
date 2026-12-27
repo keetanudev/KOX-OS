@@ -91,14 +91,60 @@ if pgrep -x waybar >/dev/null 2>&1; then
     exit 0
 fi
 
+# Resolve the LIVE Hyprland instance signature. Runtime dirs from a previous
+# compositor can linger under $runtime/hypr and sort BEFORE the live one
+# (e.g. ..._1798357914 < ..._1798358067), so never trust `ls | head -n 1`.
+# A signature is accepted only when its .socket.sock exists and its
+# hyprland.lock PID is a live Hyprland; otherwise scan for that shape, then
+# fall back to `hyprctl instances -j`.
+live_hypr_sig() {
+    local runtime="${1:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}}"
+    local dir sig pid=""
+    sig="${HYPRLAND_INSTANCE_SIGNATURE:-}"
+    if [[ -n "$sig" && -S "$runtime/hypr/$sig/.socket.sock" && -r "$runtime/hypr/$sig/hyprland.lock" ]]; then
+        IFS= read -r pid < "$runtime/hypr/$sig/hyprland.lock" || pid=""
+        if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null &&
+            [[ "$(cat "/proc/$pid/comm" 2>/dev/null)" == "Hyprland" ]]; then
+            printf '%s\n' "$sig"
+            return 0
+        fi
+    fi
+    for dir in "$runtime"/hypr/*/; do
+        [[ -S "${dir}.socket.sock" && -r "${dir}hyprland.lock" ]] || continue
+        pid=""
+        IFS= read -r pid < "${dir}hyprland.lock" || pid=""
+        [[ -n "$pid" ]] || continue
+        kill -0 "$pid" 2>/dev/null || continue
+        [[ "$(cat "/proc/$pid/comm" 2>/dev/null)" == "Hyprland" ]] || continue
+        sig="${dir%/}"; sig="${sig##*/}"
+        printf '%s\n' "$sig"
+        return 0
+    done
+    if command -v hyprctl >/dev/null 2>&1; then
+        HYPRLAND_INSTANCE_SIGNATURE= hyprctl instances -j 2>/dev/null |
+            python3 -c 'import json,sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+if data:
+    print(data[0].get("instance", ""))' 2>/dev/null || true
+    fi
+    return 0
+}
+
 # The bar must not inherit a stale session env (same contract as the
 # kox-scale restart_waybar leg): re-derive the live Hyprland signature
 # and fall back the DBUS address for whatever env the caller had.
-sig=$(ls "$runtime/hypr" 2>/dev/null | head -n 1)
-[[ -n "$sig" ]] && export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+sig="$(live_hypr_sig "$runtime")"
+if [[ -n "$sig" ]]; then
+    export HYPRLAND_INSTANCE_SIGNATURE="$sig"
+    sig_state="live"
+else
+    sig_state="inherited"
+fi
 export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$runtime/bus}"
-[[ -n "$sig" ]] && sig_state="live" || sig_state="inherited"
-log "env re-derived (sig=$sig_state, dbus ok)"
+log "env re-derived (sig=$sig_state${sig:+, $sig}, dbus ok)"
 
 # Wait for the Wayland socket — fast poll (100 ms steps, max ~5 s), then
 # spawn anyway; a socket-less spawn dies instantly and is retried below.

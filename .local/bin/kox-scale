@@ -85,6 +85,48 @@ boot_log() {
     printf '[%s] kox-scale: %s\n' "$(date '+%F %T.%3N')" "$*" >>"$BOOT_LOG" 2>/dev/null || true
 }
 
+# Resolve the LIVE Hyprland instance signature. Runtime dirs from a previous
+# compositor can linger under $runtime/hypr and sort BEFORE the live one
+# (e.g. ..._1798357914 < ..._1798358067), so never trust `ls | head -n 1`.
+# A signature is accepted only when its .socket.sock exists and its
+# hyprland.lock PID is a live Hyprland; otherwise scan for that shape, then
+# fall back to `hyprctl instances -j`.
+live_hypr_sig() {
+    local runtime="${1:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}}"
+    local dir sig pid=""
+    sig="${HYPRLAND_INSTANCE_SIGNATURE:-}"
+    if [[ -n "$sig" && -S "$runtime/hypr/$sig/.socket.sock" && -r "$runtime/hypr/$sig/hyprland.lock" ]]; then
+        IFS= read -r pid < "$runtime/hypr/$sig/hyprland.lock" || pid=""
+        if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null &&
+            [[ "$(cat "/proc/$pid/comm" 2>/dev/null)" == "Hyprland" ]]; then
+            printf '%s\n' "$sig"
+            return 0
+        fi
+    fi
+    for dir in "$runtime"/hypr/*/; do
+        [[ -S "${dir}.socket.sock" && -r "${dir}hyprland.lock" ]] || continue
+        pid=""
+        IFS= read -r pid < "${dir}hyprland.lock" || pid=""
+        [[ -n "$pid" ]] || continue
+        kill -0 "$pid" 2>/dev/null || continue
+        [[ "$(cat "/proc/$pid/comm" 2>/dev/null)" == "Hyprland" ]] || continue
+        sig="${dir%/}"; sig="${sig##*/}"
+        printf '%s\n' "$sig"
+        return 0
+    done
+    if command -v hyprctl >/dev/null 2>&1; then
+        HYPRLAND_INSTANCE_SIGNATURE= hyprctl instances -j 2>/dev/null |
+            python3 -c 'import json,sys
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(0)
+if data:
+    print(data[0].get("instance", ""))' 2>/dev/null || true
+    fi
+    return 0
+}
+
 round_ref() {  # round(ref * scale / 11); 11 is odd so integer math is exact
     echo $(( ($1 * $2 + 5) / REFERENCE_SCALE ))
 }
@@ -302,7 +344,7 @@ restart_waybar() {
     # and a missing DBUS address kills the pulse/bt legs. Re-derive both.
     local runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
     local sig
-    sig=$(ls "$runtime/hypr" 2>/dev/null | head -n 1)
+    sig="$(live_hypr_sig "$runtime")"
     [[ -n "$sig" ]] && export HYPRLAND_INSTANCE_SIGNATURE="$sig"
     export DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-unix:path=$runtime/bus}"
 
