@@ -23,7 +23,7 @@ same keys + same effect · **approx** = same keys, stock-tool substitute ·
 
 | Omarchy (Quattro) | CachyOS | Command | Status |
 |---|---|---|---|
-| Super+Space → Omarchy menu | Super+Space → fuzzel | `cachy-launcher` | approx |
+| Super+Space → Omarchy menu | Super+Space → KOX menu (`kox-menu root`); app launcher moved to Super+Alt+Space (human swap ruling) | `kox-menu root` / `cachy-launcher` | approx |
 | Super+Escape → system menu | Super+Escape → powermenu | `cachy-powermenu` (lock/suspend/reboot/poweroff/logout) | approx |
 | Super+K → keybindings | Super+K → this file in pager | `foot -e less ~/OMARCHY_HOTKEY_MAPPING.md` | approx |
 | Super+Ctrl+L → lock | Super+Ctrl+L → session lock (no locker UI) | `loginctl lock-session` | approx |

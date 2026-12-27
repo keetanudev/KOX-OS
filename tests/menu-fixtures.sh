@@ -183,9 +183,11 @@ for d in accent-line dense floating full minimal; do
 done
 [[ $bar_ok -eq 1 ]] && ok "bar button: custom/menu in modules-left, all 5 templates" \
     || bad "bar button templates"
-grep -Fq 'safe_bind(mainMod .. " + ALT + Space", hl.dsp.exec_cmd(home .. "/.local/bin/kox-menu root"))' \
+grep -Fq 'safe_bind(mainMod .. " + Space", hl.dsp.exec_cmd(home .. "/.local/bin/kox-menu root"))' \
     "$ROOT/.config/hypr/bindings.lua" \
-    && ok "chord: Super+Alt+Space statement-initial safe_bind" || bad "chord line"
+    && grep -Fq 'safe_bind(mainMod .. " + ALT + Space", hl.dsp.exec_cmd("cachy-launcher"))' \
+    "$ROOT/.config/hypr/bindings.lua" \
+    && ok "chords swapped: Super+Space=KOX menu, Super+Alt+Space=app launcher" || bad "chord swap lines"
 start="$(grep -n 'static_bind_count()' "$ROOT/install.sh" | cut -d: -f1)"
 end="$(awk -v s="$start" 'NR>s && /^write_deploy_manifest\(\)/{print NR-2; exit}' "$ROOT/install.sh")"
 sed -n "${start},${end}p" "$ROOT/install.sh" > "$WORK/sbc.sh"

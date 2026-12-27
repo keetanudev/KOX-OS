@@ -55,7 +55,7 @@ safe_bind(mainMod .. " + CTRL + T", hl.dsp.exec_cmd(terminal .. " -e btop"))
 ---- MENUS --------
 ------------------
 -- Approx: fuzzel replaces the Omarchy menu; powermenu script replaces system menu
-safe_bind(mainMod .. " + Space", hl.dsp.exec_cmd("cachy-launcher"))
+safe_bind(mainMod .. " + Space", hl.dsp.exec_cmd(home .. "/.local/bin/kox-menu root"))
 safe_bind(mainMod .. " + Escape", hl.dsp.exec_cmd("cachy-powermenu"))
 -- Approx: keybinding reference opens in the terminal (Super+K in Omarchy)
 safe_bind(mainMod .. " + K", hl.dsp.exec_cmd(terminal .. " -e less " .. home .. "/OMARCHY_HOTKEY_MAPPING.md"))
@@ -245,8 +245,8 @@ safe_bind(mainMod .. " + CTRL + S", hl.dsp.exec_cmd(sudo_tool .. " picker"))
 safe_bind(mainMod .. " + CTRL + SHIFT + S", hl.dsp.exec_cmd(sudo_tool .. " disarm"))
 -- kox-caffeine stay-awake toggle (v2.1 Phase 3, D4).
 safe_bind(mainMod .. " + CTRL + I", hl.dsp.exec_cmd(home .. "/.local/bin/kox-caffeine toggle"))
--- KOX root menu (v2.1 Phase 4).
-safe_bind(mainMod .. " + ALT + Space", hl.dsp.exec_cmd(home .. "/.local/bin/kox-menu root"))
+-- App launcher on Alt+Space (swapped with the KOX menu chord, human ruling).
+safe_bind(mainMod .. " + ALT + Space", hl.dsp.exec_cmd("cachy-launcher"))
 -- Zoom in/out (same idea as Omarchy cursor zoom)
 if hl.get_config then
   safe_bind(mainMod .. " + CTRL + Z", function()
