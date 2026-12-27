@@ -569,6 +569,32 @@ validate_repo_completeness() {
     # Bar styles: shared UI ships in-repo, staged to ~/.local/share/kox/bar-styles.
     [[ -d "$REPO_DIR/bar-styles" ]] ||
         die "Repository is incomplete: missing $REPO_DIR/bar-styles (kox bar would have no styles)"
+    # v2.1 menu toolchain (kox-menu/sudo/caffeine + data): the GUI-first
+    # surface is load-bearing now; fail before touching the live system
+    # if any piece is missing from the shipped trees.
+    local kox_tool
+    for kox_tool in kox-menu kox-confirm kox-learn-keybinds kox-doctor-gui \
+                    kox-install-set kox-update-gui kox-view-log \
+                    kox-notify-actions kox-run-visible kox-pkg-search \
+                    kox-aur-search kox-about kox-scale-picker \
+                    kox-caffeine kox-sudo; do
+        [[ -x "$REPO_DIR/.local/bin/$kox_tool" ]] ||
+            die "Repository is incomplete: missing executable .local/bin/$kox_tool"
+    done
+    local menu_data
+    for menu_data in "$REPO_DIR/.local/share/kox/menu.d/"*.txt; do
+        [[ -s "$menu_data" ]] ||
+            die "Repository is incomplete: empty menu data file $menu_data"
+    done
+    [[ -s "$REPO_DIR/.local/share/kox/caffeine/kox-inhibit.c" ]] ||
+        die "Repository is incomplete: missing caffeine inhibitor source"
+    [[ -d "$REPO_DIR/.local/share/kox/package-sets" ]] ||
+        die "Repository is incomplete: missing package-sets"
+    [[ -r "$REPO_DIR/.config/fuzzel/fuzzel.ini" ]] ||
+        die "Repository is incomplete: missing fuzzel.ini"
+    [[ -r "$REPO_DIR/.config/fuzzel/powermenu.ini" ]] ||
+        die "Repository is incomplete: missing powermenu.ini"
+
     local bar_style
     for bar_style in minimal dense floating accent-line full; do
         [[ -r "$REPO_DIR/bar-styles/$bar_style/config.template" ]] ||
@@ -930,7 +956,7 @@ deploy_dotfiles() {
     fi
 
     # The shipped dotfiles are authored at UI scale 10 (Waybar height 24,
-    # theme-scale.css 10px, foot 9pt, fuzzel 12, mako 10). Seed the scale
+    # theme-scale.css 10px, foot 9pt, fuzzel 10, mako 10). Seed the scale
     # state on first install so the first boot's `kox-scale apply` is a
     # byte-level no-op; on updates this file is live-only, so a user's
     # chosen scale is preserved.

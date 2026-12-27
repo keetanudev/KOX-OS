@@ -459,5 +459,19 @@ else
   bad "no-leak: live tree changed during suite (fixture wrote outside sandbox)"
 fi
 
+# v2.1 toolchain post-deploy assertions (installer must ship the new surface)
+for tool in kox-menu kox-caffeine kox-sudo kox-run-visible kox-aur-search; do
+  [[ -x "$H_REAL/.local/bin/$tool" ]] && ok "deploy: $tool deployed executable" || bad "deploy: $tool"
+done
+for f in "$H_REAL/.local/share/kox/menu.d/"*.txt; do
+  [[ -s "$f" ]] || bad "deploy: empty menu data $f"
+done
+ok "deploy: menu.d data files present+nonempty"
+grep -Fq 'background=191b20ff' "$H_REAL/.config/fuzzel/fuzzel.ini" \
+  && ok "deploy: fuzzel.ini carries approved style (opaque system bg)" \
+  || bad "deploy: fuzzel.ini style"
+grep -Eq '^lines=5' "$H_REAL/.config/fuzzel/powermenu.ini" \
+  && ok "deploy: powermenu.ini content-fit lines=5" || bad "deploy: powermenu lines"
+
 echo "RESULT: pass=$PASS fail=$FAIL (work=$WORK)"
 [[ $FAIL -eq 0 ]]
