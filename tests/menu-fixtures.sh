@@ -39,6 +39,14 @@ export KOX_STUB_FUZZEL_FAIL="$WORK/fuzzel-fail"
 : > "$KOX_STUB_LOG"; : > "$KOX_STUB_FUZZEL_OUT"
 
 cleanup() {
+    if [[ -n "${PW_SOCK_PID:-}" ]]; then
+        kill "$PW_SOCK_PID" 2>/dev/null || true
+    fi
+    if [[ -f "$WORK/pw-pids" ]]; then
+        while IFS= read -r p; do
+            kill "$p" 2>/dev/null || true
+        done < "$WORK/pw-pids"
+    fi
     if [[ "${KEEP_FIXTURES:-0}" == "1" ]]; then
         printf 'fixtures kept at %s\n' "$WORK"
     else
@@ -421,6 +429,70 @@ wait "$ht_pid" 2>/dev/null || true
 [[ $ht_ok -eq 1 ]] \
     && ok "hypr-sig: stale runtime dir ignored (live lock PID required) in all 4 consumers" \
     || bad "hypr-sig: stale signature picked or definition after use"
+
+# ---- Drill-down prewarm: hidden fuzzel swap, Esc no-reopen, cleanup -----------
+# Regression: fuzzel exits 2 on Esc; prewarm once treated any non-zero rc as
+# "warm fuzzel dead" and reopened the section via fallback. Root and hidden
+# fuzzel are separated by XDG_RUNTIME_DIR; the hidden one blocks on a FIFO
+# until kox-menu feeds the section list (fd 9 must be closed in the child).
+PWRT="$WORK/pwrt"
+mkdir -p "$PWRT" "$WORK/pwstub"
+python3 -c 'import socket,sys,time; s=socket.socket(socket.AF_UNIX); s.bind(sys.argv[1]); s.listen(8); time.sleep(30)' \
+    "$PWRT/wayland-1" &
+PW_SOCK_PID=$!
+for _ in $(seq 1 50); do [[ -S "$PWRT/wayland-1" ]] && break; sleep 0.02; done
+cat > "$WORK/pwstub/fuzzel" <<'EOF'
+#!/usr/bin/env bash
+printf 'fuzzel-args:%s\n' "$*" >> "$KOX_STUB_LOG"
+if [[ "$XDG_RUNTIME_DIR" == "$KOX_TEST_RT" ]]; then
+    cat >/dev/null
+    printf '󰔎   Style\n'
+    exit 0
+fi
+printf '%s\n' "$$" >> "$KOX_STUB_PW_PIDS"
+cat > "$KOX_STUB_PW_IN"
+if [[ -e "$KOX_STUB_PW_CHOICE" ]]; then
+    cat "$KOX_STUB_PW_CHOICE"
+    exit 0
+fi
+exit 2
+EOF
+chmod +x "$WORK/pwstub/fuzzel"
+export KOX_TEST_RT="$PWRT"
+export KOX_STUB_PW_IN="$WORK/pw-in"
+export KOX_STUB_PW_CHOICE="$WORK/pw-choice"
+export KOX_STUB_PW_PIDS="$WORK/pw-pids"
+run_pw() {
+    timeout 4 env PATH="$WORK/pwstub:$STUB:$ROOT/.local/bin:$PATH" \
+        KOX_MENU_DATA_DIR="$WORK/menu.d" WAYLAND_DISPLAY=wayland-1 XDG_RUNTIME_DIR="$PWRT" \
+        "$ROOT/.local/bin/kox-menu" root
+}
+pw_ok=1
+# Cancel: exactly 2 fuzzel calls (root + warm), no fallback third menu.
+: > "$KOX_STUB_LOG"; : > "$KOX_STUB_PW_IN"; : > "$KOX_STUB_PW_PIDS"; rm -f "$KOX_STUB_PW_CHOICE"
+run_pw >/dev/null 2>&1; rc=$?
+calls=$(grep -c '^fuzzel-args:' "$KOX_STUB_LOG")
+grep -Fq 'Style › ' "$KOX_STUB_PW_IN" && grep -Fq 'Theme' "$KOX_STUB_PW_IN" \
+    && [[ "$(grep -c . "$KOX_STUB_PW_IN")" -eq 6 ]] || pw_ok=0
+[[ $rc -eq 0 && $calls -eq 2 ]] || pw_ok=0
+[[ -z "$(find "$PWRT" -maxdepth 1 -name 'kox-menu-*')" ]] || pw_ok=0
+# Selection: warm fuzzel output dispatches via the exact-line action table.
+grep -F 'Theme' "$KOX_STUB_PW_IN" > "$KOX_STUB_PW_CHOICE"
+: > "$KOX_STUB_LOG"; : > "$KOX_STUB_PW_IN"
+run_pw >/dev/null 2>&1; rc=$?
+calls=$(grep -c '^fuzzel-args:' "$KOX_STUB_LOG")
+[[ $rc -eq 0 && $calls -eq 2 ]] || pw_ok=0
+grep -Fq 'kox:theme' "$KOX_STUB_LOG" || pw_ok=0
+[[ -z "$(find "$PWRT" -maxdepth 1 -name 'kox-menu-*')" ]] || pw_ok=0
+while IFS= read -r p; do
+    kill -0 "$p" 2>/dev/null && pw_ok=0
+done < "$KOX_STUB_PW_PIDS"
+kill "$PW_SOCK_PID" 2>/dev/null || true
+wait "$PW_SOCK_PID" 2>/dev/null || true
+PW_SOCK_PID=""
+[[ $pw_ok -eq 1 ]] \
+    && ok "prewarm: hidden fuzzel swap, Esc cancel no-reopen, action dispatch, cleanup" \
+    || bad "prewarm (rc=$rc calls=$calls fed=$(wc -l < "$KOX_STUB_PW_IN"))"
 
 printf '\nkox-menu fixtures: %s passed, %s failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

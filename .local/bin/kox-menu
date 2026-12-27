@@ -60,15 +60,49 @@ declare -A ACTIONS=(
     [learn.keybinds]='kox-learn-keybinds'
 )
 
-section_title() { # capitalize first letter (appearance -> Appearance)
-    local s="$1"
-    printf '%s%s' "$(printf '%s' "${s:0:1}" | tr '[:lower:]' '[:upper:]')" "${s:1}"
+section_title() { # capitalize first letter (appearance -> Appearance), pure bash
+    printf '%s' "${1^}"
 }
 
 MENU_TEXT=""
 declare -A LABEL_TO_ID=()
+declare -A SEC_TEXT=()
+ALL_TEXT=""
+MENU_CACHE_READY=0
+prebuild_lists() { # scan menu.d once while root is open (off the swap path)
+    local name file title line label id full chunk text
+    SEC_TEXT=()
+    LABEL_TO_ID=()
+    ALL_TEXT=""
+    for name in "${SECTION_ORDER[@]}"; do
+        file="$DATA_DIR/$name.txt"
+        [[ -r "$file" ]] || continue
+        title="$(section_title "$name")"
+        text=""
+        while IFS= read -r line; do
+            [[ -n "$line" && "$line" != \#* ]] || continue
+            label="${line%%|*}"; id="${line#*|}"
+            [[ "$label" != "$line" && -n "$id" ]] || continue
+            full="$title › $label"
+            printf -v chunk '%s\n' "$full"
+            text+="$chunk"
+            LABEL_TO_ID["$full"]="$id"
+        done < "$file"
+        SEC_TEXT["$name"]="$text"
+        ALL_TEXT+="$text"
+    done
+    MENU_CACHE_READY=1
+}
 build_list() { # build_list [section] — fills MENU_TEXT + LABEL_TO_ID (no subshell!)
     local only="${1:-}" name file title line label id full chunk
+    if (( MENU_CACHE_READY )); then
+        if [[ -n "$only" ]]; then
+            MENU_TEXT="${SEC_TEXT[$only]:-}"
+        else
+            MENU_TEXT="$ALL_TEXT"
+        fi
+        return 0
+    fi
     MENU_TEXT=""
     LABEL_TO_ID=()
     for name in "${SECTION_ORDER[@]}"; do
@@ -86,6 +120,110 @@ build_list() { # build_list [section] — fills MENU_TEXT + LABEL_TO_ID (no subs
             LABEL_TO_ID["$full"]="$id"
         done < "$file"
     done
+}
+
+# --- drill-down prewarm ----------------------------------------------------
+# A section drill-down used to spawn a fresh fuzzel only after the root
+# fuzzel exited: ~45 ms of config/font/Wayland startup with no menu surface
+# on screen (the visible close/open blink). Instead, while root is open we
+# start ONE hidden fuzzel that blocks reading a FIFO until its stdin closes.
+# When a section/flat entry is chosen we write that list to the FIFO and
+# close it; the hidden fuzzel maps in ~2-3 ms (under one frame at 60 Hz),
+# using the exact same fuzzel binary/config as every other menu.
+#
+# fuzzel enforces a per-display single-instance lock under XDG_RUNTIME_DIR,
+# so the warm instance gets its own tiny runtime dir containing only a
+# symlink to the live Wayland socket; the lock file lands there and cannot
+# collide with the visible root fuzzel. Memory cost is one hidden fuzzel
+# (~14 MB) only while root is on screen; cancel/action cleans it up.
+# Auto-disabled when there is no real Wayland socket (sandbox fixtures);
+# KOX_MENU_NO_PREWARM=1 forces the old synchronous path for A/B testing.
+PW_DIR=""
+PW_PID=""
+PW_OUT=""
+PW_FD_OPEN=""
+ROOT_OUT=""
+trap pw_cleanup EXIT
+
+pw_close_fd() {
+    if [[ -n "$PW_FD_OPEN" ]]; then
+        exec 9>&-
+        PW_FD_OPEN=""
+    fi
+}
+
+pw_cleanup() {
+    if [[ -n "$PW_PID" ]]; then
+        kill "$PW_PID" 2>/dev/null || true
+        wait "$PW_PID" 2>/dev/null || true
+        PW_PID=""
+    fi
+    pw_close_fd
+    if [[ -n "$PW_DIR" ]]; then
+        rm -rf -- "$PW_DIR" 2>/dev/null || true
+        PW_DIR=""
+    fi
+    if [[ -n "$ROOT_OUT" ]]; then
+        rm -f -- "$ROOT_OUT" 2>/dev/null || true
+        ROOT_OUT=""
+    fi
+}
+
+pw_start() { # start hidden fuzzel waiting on FIFO; 0 = ready, 1 = unavailable
+    local runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    local wl="${WAYLAND_DISPLAY:-}" wl_path wl_name dir fifo
+    [[ -n "$wl" ]] || return 1
+    if [[ "$wl" == /* ]]; then
+        wl_path="$wl"; wl_name="${wl##*/}"
+    else
+        wl_path="$runtime/$wl"; wl_name="$wl"
+    fi
+    [[ -S "$wl_path" ]] || return 1
+    dir="$(mktemp -d "$runtime/kox-menu-pw.XXXXXX" 2>/dev/null)" || return 1
+    if ! ln -s -- "$wl_path" "$dir/$wl_name" 2>/dev/null; then
+        rm -rf -- "$dir"
+        return 1
+    fi
+    fifo="$dir/in"
+    if ! mkfifo -- "$fifo" 2>/dev/null; then
+        rm -rf -- "$dir"
+        return 1
+    fi
+    # O_RDWR keeps a writer alive so fuzzel's stdin open cannot block;
+    # EOF comes when pw_feed closes fd 9 after writing the next list.
+    if ! exec 9<>"$fifo"; then
+        rm -rf -- "$dir"
+        return 1
+    fi
+    PW_FD_OPEN=1
+    PW_DIR="$dir"
+    PW_OUT="$dir/out"
+    # 9>&- is essential: bash does not set CLOEXEC on exec'd fds, so without
+    # it the hidden fuzzel inherits the RDWR writer end of its own FIFO and
+    # never sees EOF when we close fd 9.
+    XDG_RUNTIME_DIR="$dir" fuzzel --dmenu --prompt="" --placeholder="Go…" \
+        --only-match --minimal-lines 9>&- <"$fifo" >"$PW_OUT" 2>/dev/null &
+    PW_PID=$!
+    return 0
+}
+
+pw_feed() { # pw_feed <menu-text> — sets PW_CHOICE; 0 = shown (empty=cancel), 2 = dead before feed
+    PW_CHOICE=""
+    if [[ -z "$PW_PID" || -z "$PW_DIR" ]] || ! kill -0 "$PW_PID" 2>/dev/null; then
+        pw_cleanup
+        return 2
+    fi
+    printf '%s' "$1" >&9 2>/dev/null || true
+    pw_close_fd
+    # fuzzel exits 2 on Esc/cancel; its status is not an error signal here,
+    # only the selected line (empty on cancel) matters.
+    wait "$PW_PID" 2>/dev/null || true
+    PW_PID=""
+    if [[ -r "$PW_OUT" ]]; then
+        IFS= read -r PW_CHOICE < "$PW_OUT" || true
+    fi
+    pw_cleanup
+    return 0
 }
 
 run_action() { # run_action <id> — dispatch via the table only
@@ -133,17 +271,79 @@ cmd_root() {
         list+="$label"$'\n'
         root_map["$label"]="$target"
     done
-    local choice
-    choice="$(printf '%s' "$list" | fuzzel --dmenu --prompt="" \
-        --placeholder="Go…" --only-match --minimal-lines 2>/dev/null)" || return 0
-    [[ -n "$choice" ]] || return 0
+
+    local choice="" root_rc=0 root_pid="" prewarm=0
+    local runtime="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    [[ -d "$runtime" && -w "$runtime" ]] || runtime="${TMPDIR:-/tmp}"
+
+    # Keep the old synchronous path as the tested fallback (and for the
+    # NO_PREWARM A/B switch); with a live Wayland socket the root runs in
+    # the background to a temp file so the hidden warm fuzzel can start
+    # alongside it instead of blocking the root's first paint.
+    if [[ "${KOX_MENU_NO_PREWARM:-0}" != "1" ]]; then
+        ROOT_OUT="$(mktemp "$runtime/kox-menu-root.XXXXXX" 2>/dev/null)" || ROOT_OUT=""
+    fi
+    if [[ -n "$ROOT_OUT" ]]; then
+        printf '%s' "$list" | fuzzel --dmenu --prompt="" --placeholder="Go…" \
+            --only-match --minimal-lines >"$ROOT_OUT" 2>/dev/null &
+        root_pid=$!
+        if pw_start; then
+            prewarm=1
+            prebuild_lists   # ready before Enter; keeps build_list off the gap
+        fi
+        wait "$root_pid" || root_rc=$?
+        if (( root_rc == 0 )) && [[ -r "$ROOT_OUT" ]]; then
+            IFS= read -r choice < "$ROOT_OUT" || true
+        fi
+    else
+        choice="$(printf '%s' "$list" | fuzzel --dmenu --prompt="" \
+            --placeholder="Go…" --only-match --minimal-lines 2>/dev/null)" || choice=""
+    fi
+
+    if [[ -z "$choice" ]]; then
+        pw_cleanup
+        return 0
+    fi
     target="${root_map[$choice]:-}"
+    local sec=""
     case "$target" in
-        __section_*) local sec="${target#__section_}"; cmd_pick "${sec%__}" ;;
-        __flat__)    cmd_pick "" ;;
-        "")          return 0 ;;
-        *)           run_action "$target" ;;
+        __section_*)
+            sec="${target#__section_}"
+            sec="${sec%__}"
+            ;;
+        __flat__) sec="" ;;
+        "")
+            pw_cleanup
+            return 0
+            ;;
+        *)
+            pw_cleanup
+            run_action "$target"
+            return $?
+            ;;
     esac
+
+    if (( prewarm )); then
+        build_list "$sec"
+        if [[ -n "$MENU_TEXT" ]]; then
+            local frc=0
+            pw_feed "$MENU_TEXT" || frc=$?
+            if (( frc == 2 )); then
+                cmd_pick "$sec"   # warm fuzzel died before feed: safe fallback
+                return $?
+            fi
+            if [[ -n "$PW_CHOICE" ]]; then
+                local id="${LABEL_TO_ID[$PW_CHOICE]:-}"
+                if [[ -n "$id" ]]; then
+                    run_action "$id"
+                    return $?
+                fi
+            fi
+            return 0
+        fi
+        pw_cleanup
+    fi
+    cmd_pick "$sec"
 }
 
 cmd_pick() { # cmd_pick [section]
