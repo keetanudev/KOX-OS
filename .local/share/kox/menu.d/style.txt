@@ -1,7 +1,7 @@
 # kox-menu data (owner: kox-menu, O-13). Format: label|action-id.
 # Labels are display text only; execution comes from kox-menu's table (C15).
-󰔎  Theme|appearance.theme
-󰈶  Wallpaper|appearance.wallpaper
-󰛰  Bar style|appearance.bar
-󰍸  Cursor|appearance.cursor
-󰓁  Scale|appearance.scale
+󰔎   Theme|appearance.theme
+󰈶   Wallpaper|appearance.wallpaper
+󰛰   Bar style|appearance.bar
+󰍸   Cursor|appearance.cursor
+󰓁   Scale|appearance.scale

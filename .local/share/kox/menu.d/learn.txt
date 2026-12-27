@@ -1,2 +1,2 @@
 # kox-menu data (owner: kox-menu, O-13). Format: label|action-id.
-󰌌  Keybinds (Enter runs)|learn.keybinds
+󰌌   Keybinds (Enter runs)|learn.keybinds

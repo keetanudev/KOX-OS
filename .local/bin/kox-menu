@@ -21,15 +21,15 @@ DATA_DIR="${KOX_MENU_DATA_DIR:-$HOME/.local/share/kox/menu.d}"
 SECTION_ORDER=(style setup system install learn)
 # Approved root tree (M3): section entries only, plus direct actions.
 ROOT_ENTRIES=(
-    '󰀻  Apps|root.apps'
-    '󰋔  Learn|__section_learn__'
-    '󰔎  Style|__section_style__'
-    '󰓓  Setup|__section_setup__'
-    '󰆘  Install|__section_install__'
-    '󰑐  Update|system.update'
-    '󰋼  About|root.about'
-    '󰐥  System|__section_system__'
-    '󰍉  Search everything…|__flat__'
+    '󰀻   Apps|root.apps'
+    '󰋔   Learn|__section_learn__'
+    '󰔎   Style|__section_style__'
+    '󰓓   Setup|__section_setup__'
+    '󰆘   Install|__section_install__'
+    '󰑐   Update|system.update'
+    '󰋼   About|root.about'
+    '󰐥   System|__section_system__'
+    '󰍉   Search everything…|__flat__'
 )
 
 # --- action table: id -> argv words (repo-owned; the ONLY executables) ---

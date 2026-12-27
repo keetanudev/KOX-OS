@@ -56,19 +56,19 @@ run_menu() { # run_menu <args...>
 printf 'kox-menu fixtures (sandbox)\n'
 
 # ---- root tree (M3): section entries only; drill-down; flat search ---------
-printf '󰔎  Style\n' > "$KOX_STUB_FUZZEL_OUT"
+printf '󰔎   Style\n' > "$KOX_STUB_FUZZEL_OUT"
 run_menu root >/dev/null 2>&1
 grep -Fq 'Theme' "$KOX_STUB_FUZZEL_IN" \
     && ok "root drill-down: Style section rows offered" \
     || bad "root drill-down ($(head -2 "$KOX_STUB_FUZZEL_IN" 2>/dev/null | tr '\n' ';'))"
-printf '󰍉  Search everything…\n' > "$KOX_STUB_FUZZEL_OUT"
+printf '󰍉   Search everything…\n' > "$KOX_STUB_FUZZEL_OUT"
 run_menu root >/dev/null 2>&1
 grep -Fq 'Theme' "$KOX_STUB_FUZZEL_IN" \
     && grep -Fq 'Media codecs' "$KOX_STUB_FUZZEL_IN" \
     && grep -Fq 'Stay awake (toggle)' "$KOX_STUB_FUZZEL_IN" \
     && ok "flat search: all leaf rows across sections" \
     || bad "flat search rows"
-printf '󰀻  Apps\n' > "$KOX_STUB_FUZZEL_OUT"
+printf '󰀻   Apps\n' > "$KOX_STUB_FUZZEL_OUT"
 : > "$KOX_STUB_LOG"
 run_menu root >/dev/null 2>&1
 grep -Fq 'cachy-launcher:' "$KOX_STUB_LOG" \
@@ -223,7 +223,7 @@ cp -a "$ROOT/.local/share/kox/menu.d" "$FH/.local/share/kox/"
 cp -a "$ROOT/.local/share/kox/package-sets" "$FH/.local/share/kox/"
 expected_rows=9   # ROOT_ENTRIES size (M3 unified tree)
 : > "$KOX_STUB_QUEUE"
-printf '󰀻  Apps\n' > "$KOX_STUB_FUZZEL_OUT"
+printf '󰀻   Apps\n' > "$KOX_STUB_FUZZEL_OUT"
 env -u KOX_MENU_DATA_DIR HOME="$FH" PATH="$STUB:$ROOT/.local/bin:$PATH" \
     WAYLAND_DISPLAY=wayland-fake "$ROOT/.local/bin/kox-menu" root >/dev/null 2>&1
 got_rows="$(grep -c . "$KOX_STUB_FUZZEL_IN" 2>/dev/null || echo 0)"

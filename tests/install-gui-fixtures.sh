@@ -135,7 +135,7 @@ queue 'ffmpeg (official)'
 run_install preview media >/dev/null 2>&1
 grep -Fq 'ffmpeg (official)' "$KOX_STUB_FUZZEL_IN" \
     && grep -Fq 'spotify (AUR — manual install)' "$KOX_STUB_FUZZEL_IN" \
-    && grep -Fq 'Install 󰆘  Media codecs…' "$KOX_STUB_FUZZEL_IN" \
+    && grep -Fq 'Install 󰆘   Media codecs…' "$KOX_STUB_FUZZEL_IN" \
     && ok "preview: official + AUR labelled + Install entry" \
     || bad "preview labelling"
 grep -Fq 'sudo:' "$KOX_STUB_LOG" \
@@ -143,9 +143,9 @@ grep -Fq 'sudo:' "$KOX_STUB_LOG" \
     || ok "preview: package selection is view-only"
 
 # ---- install happy path (M2): visible terminal, interactive pacman --------
-queue 'Install 󰆘  Media codecs…'
+queue 'Install 󰆘   Media codecs…'
 run_install preview media >/dev/null 2>&1
-wait_log 'foot:--app-id=kox-term --title=KOX: Install 󰆘  Media codecs sh -c sudo pacman -S --needed ffmpeg mpv vlc yt-dlp mediainfo' \
+wait_log 'foot:--app-id=kox-term --title=KOX: Install 󰆘   Media codecs sh -c sudo pacman -S --needed ffmpeg mpv vlc yt-dlp mediainfo' \
     && ok "install: terminal spawned with interactive sudo pacman (exact list)" \
     || bad "install: terminal spawn (tail: $(tail -3 "$KOX_STUB_LOG" | tr '\n' ';'))"
 if grep -E 'foot:.*--noconfirm' "$KOX_STUB_LOG" >/dev/null; then
@@ -219,7 +219,7 @@ grep -Fq 'foot:--app-id=kox-term --title=KOX: Install AUR firefox-bin sh -c yay 
     && ok "aur-search: selection -> terminal yay install" || bad "aur-search terminal install"
 
 # ---- menu integration --------------------------------------------------------------
-queue '󰍉  Search everything…' ''
+queue '󰍉   Search everything…' ''
 run_menu root >/dev/null 2>&1
 grep -Fq 'Update KOX' "$KOX_STUB_FUZZEL_IN" \
     && grep -Fq 'Fonts & icons' "$KOX_STUB_FUZZEL_IN" \
