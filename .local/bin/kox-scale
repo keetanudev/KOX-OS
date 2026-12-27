@@ -63,7 +63,7 @@ MAX_SCALE=20
 REFERENCE_SCALE=11          # the KOX baseline = current pixel values
 WAYBAR_HEIGHT_REF=26
 FOOT_PT_REF=10              # font size in foot.ini (9pt at shipped scale 10)
-FUZZEL_REF=13               # :size= in fuzzel.ini
+FUZZEL_REF=11               # :size= in fuzzel.ini (11 at reference 11; 10 at shipped scale 10)
 MAKO_REF=11                 # trailing size in mako font=
 # panel class : reference px (from the panel's built-in CSS)
 PANEL_REFS=(
@@ -213,23 +213,26 @@ apply_foot() {
 
 apply_fuzzel() {
     local scale=$1
-    local target current
+    local target cfg current temporary changed=0
     target=$(round_ref "$FUZZEL_REF" "$scale")
-    current=$(grep -m1 -E '^font[[:space:]]*=' "$FUZZEL_CONFIG" 2>/dev/null |
-        grep -oE 'size=[0-9]+' | head -n 1 | cut -d= -f2)
-    [[ "$current" == "$target" ]] && return 1
-    [[ -f "$FUZZEL_CONFIG" ]] || return 1
-    local temporary
-    temporary="$(mktemp "${FUZZEL_CONFIG}.tmp.XXXXXX")"
-    sed -E "s/^(font[[:space:]]*=[[:space:]]*.*:size=)[0-9]+/\1$target/" \
-        "$FUZZEL_CONFIG" > "$temporary"
-    if cmp -s "$temporary" "$FUZZEL_CONFIG"; then
-        rm -f "$temporary"
-        return 1
-    fi
-    chmod --reference="$FUZZEL_CONFIG" "$temporary" 2>/dev/null || true
-    mv -f "$temporary" "$FUZZEL_CONFIG"
-    return 0
+    # powermenu.ini shares the menu look (smoke parity); keep its font
+    # size on the same mapping so the two configs cannot drift apart.
+    for cfg in "$FUZZEL_CONFIG" "$HOME/.config/fuzzel/powermenu.ini"; do
+        [[ -f "$cfg" ]] || continue
+        current=$(grep -m1 -E '^font[[:space:]]*=' "$cfg" 2>/dev/null |
+            grep -oE 'size=[0-9]+' | head -n 1 | cut -d= -f2)
+        [[ "$current" == "$target" ]] && continue
+        temporary="$(mktemp "${cfg}.tmp.XXXXXX")"
+        sed -E "s/^(font[[:space:]]*=[[:space:]]*.*:size=)[0-9]+/\1$target/" \
+            "$cfg" > "$temporary"
+        if cmp -s "$temporary" "$cfg"; then
+            rm -f "$temporary"
+            continue
+        fi
+        chmod --reference="$cfg" "$temporary" 2>/dev/null || true
+        mv -f "$temporary" "$cfg" && changed=1
+    done
+    return $(( changed == 0 ))
 }
 
 apply_mako() {

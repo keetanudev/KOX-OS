@@ -193,6 +193,24 @@ done
     || bad "id-integrity deployed"
 
 
+# ---- H2+: fuzzel config parity (every menu looks the same) -------------------
+cfg_val() { grep -E "^$2=" "$1" 2>/dev/null | head -1 | cut -d= -f2-; }
+parity_ok=1
+for key in font lines width horizontal-pad vertical-pad inner-pad line-height; do
+    [[ "$(cfg_val "$HOME/.config/fuzzel/fuzzel.ini" "$key")" == \
+       "$(cfg_val "$HOME/.config/fuzzel/powermenu.ini" "$key")" ]] || parity_ok=0
+done
+for key in background text placeholder input border; do
+    [[ "$(cfg_val "$HOME/.config/fuzzel/fuzzel.ini" "$key")" == \
+       "$(cfg_val "$HOME/.config/fuzzel/powermenu.ini" "$key")" ]] || parity_ok=0
+done
+[[ "$(cfg_val "$HOME/.config/fuzzel/fuzzel.ini" radius)" == \
+   "$(cfg_val "$HOME/.config/fuzzel/powermenu.ini" radius)" ]] || parity_ok=0
+fuzzel --check-config --config "$HOME/.config/fuzzel/powermenu.ini" >/dev/null 2>&1 || parity_ok=0
+[[ $parity_ok -eq 1 ]] \
+    && ok "fuzzel parity: powermenu.ini matches fuzzel.ini look (geometry+palette)" \
+    || bad "fuzzel parity powermenu vs main"
+
 # ---- H2: no-leak snapshot over KOX-owned trees -------------------------------
 live_snapshot() {
     local d
