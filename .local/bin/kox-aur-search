@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# kox-aur-search — AUR package search -> terminal install (v2.2 Q3).
+#
+# Flow: type a query (fuzzel input-only prompt) -> `yay -Ss
+# --singlelineresults <query>` results parsed to bare package names
+# -> pick one in fuzzel -> visible terminal running interactive
+# `yay -S --needed <pkg>` via kox-run-visible (C20). AUR installs are
+# always user-confirmed in the terminal; nothing auto-installs (D10).
+# Official-repo twin: kox-pkg-search.
+#
+# Seam: KOX_AUR_SEARCH_CACHE=<file> reads that file as the yay -Ss
+# output instead of running yay (fixtures).
+set -u
+
+[[ -n "${WAYLAND_DISPLAY:-}" ]] || exit 1
+command -v fuzzel >/dev/null 2>&1 || exit 1
+
+query="$(printf '' | fuzzel --dmenu --prompt-only="AUR search: " \
+    --placeholder="Search AUR packages" 2>/dev/null)" || exit 0
+[[ -n "$query" ]] || exit 0
+
+raw=""
+if [[ -n "${KOX_AUR_SEARCH_CACHE:-}" && -r "$KOX_AUR_SEARCH_CACHE" ]]; then
+    raw="$(cat "$KOX_AUR_SEARCH_CACHE")"
+elif command -v yay >/dev/null 2>&1; then
+    raw="$(yay -Ss --singlelineresults -- "$query" 2>/dev/null)" || raw=""
+fi
+[[ -n "$raw" ]] || { printf 'kox-aur-search: no results (or yay unavailable)\n' >&2; exit 1; }
+
+# Parse "aur/<name> <version> ..." (and any repo/<name>) to bare names.
+names="$(printf '%s\n' "$raw" | awk '{n=$1; sub(/^[^\/]*\//, "", n); if (n ~ /^[a-z0-9@._+-]+$/) print n}' | sort -u)"
+[[ -n "$names" ]] || { printf 'kox-aur-search: no parseable results\n' >&2; exit 1; }
+
+choice="$(printf '%s\n' "$names" | fuzzel --dmenu \
+    --prompt="AUR: " --placeholder="AUR results for: $query" 2>/dev/null)" || exit 0
+[[ "$choice" =~ ^[a-z0-9@._+-]+$ ]] || exit 0
+exec kox-run-visible "Install AUR $choice" yay -S --needed "$choice"

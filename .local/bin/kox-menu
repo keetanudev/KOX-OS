@@ -50,6 +50,7 @@ declare -A ACTIONS=(
     [install.fonts]='kox-install-set preview fonts'
     [install.utils]='kox-install-set preview utils'
     [install.search]='kox-pkg-search'
+    [install.aursearch]='kox-aur-search'
     [root.apps]='cachy-launcher'
     [root.about]='kox-about'
     [system.logout]='__confirm_logout__'

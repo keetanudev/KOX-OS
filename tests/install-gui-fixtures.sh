@@ -69,6 +69,12 @@ cat > "$STUB/notify-helper" <<'EOF'
 printf 'notify-helper:%s\n' "$*" >> "$KOX_STUB_LOG"
 cat "$KOX_STUB_NOTIFY_KEY" 2>/dev/null || printf 'dismiss\n'
 EOF
+cat > "$STUB/yay" <<'EOF'
+#!/usr/bin/env bash
+printf 'yay:%s\n' "$*" >> "$KOX_STUB_LOG"
+printf '%s\n' 'aur/firefox-bin 1.0-1 Some Firefox' 'aur/firefox-nightly-bin 2.0-1 Nightly' 'extra/firefox 3.0-1 Official'
+EOF
+chmod +x "$STUB/yay"
 cat > "$STUB/foot" <<'EOF'
 #!/usr/bin/env bash
 printf 'foot:%s
@@ -200,6 +206,17 @@ n_notify_after="$(grep -c 'notify-send:' "$KOX_STUB_LOG" || true)"
 [[ "$n_notify_before" -eq "$n_notify_after" ]] \
     && ok "update-gui: no notification flow (terminal is the surface)" \
     || bad "update-gui notification-free"
+
+# ---- AUR search (yay): query -> results -> terminal install -------------------
+queue 'fire' 'firefox-bin'
+base_env "$ROOT/.local/bin/kox-aur-search" >/dev/null 2>&1
+wait_log 'yay:-Ss --singlelineresults -- fire' \
+    && ok "aur-search: yay -Ss queried with typed term" || bad "aur-search query (tail: $(tail -3 "$KOX_STUB_LOG" | tr '\n' ';'))"
+sleep 0.3
+grep -Fq 'firefox-bin' "$KOX_STUB_FUZZEL_IN" \
+    && ok "aur-search: results parsed to bare names" || bad "aur-search parse"
+grep -Fq 'foot:--app-id=kox-term --title=KOX: Install AUR firefox-bin sh -c yay -S --needed firefox-bin' "$KOX_STUB_LOG" \
+    && ok "aur-search: selection -> terminal yay install" || bad "aur-search terminal install"
 
 # ---- menu integration --------------------------------------------------------------
 queue 'Search everything…' ''

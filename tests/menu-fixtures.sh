@@ -20,7 +20,7 @@ mkstub() { # mkstub <name> — logs "name:args" to stub log
     printf '#!/usr/bin/env bash\nprintf "%s:%%s\\n" "$*" >> "$KOX_STUB_LOG"\nexit 0\n' "$1" > "$STUB/$1"
     chmod +x "$STUB/$1"
 }
-for c in kox kox-caffeine kox-sudo kox-doctor-gui kox-learn-keybinds cachy-hyprctl systemctl notify-send kox-update-gui kox-install-set kox-scale-picker cachy-launcher kox-about kox-pkg-search; do
+for c in kox kox-caffeine kox-sudo kox-doctor-gui kox-learn-keybinds cachy-hyprctl systemctl notify-send kox-update-gui kox-install-set kox-scale-picker cachy-launcher kox-about kox-pkg-search kox-aur-search; do
     mkstub "$c"
 done
 cat > "$STUB/fuzzel" <<'EOF'
@@ -300,6 +300,9 @@ for id in $audit_ids; do
         install.search)
             [[ "$dispatched" == *"kox-pkg-search:"* ]] \
                 || audit_fail="$audit_fail $id(no-search:$dispatched)" ;;
+        install.aursearch)
+            [[ "$dispatched" == *"kox-aur-search:"* ]] \
+                || audit_fail="$audit_fail $id(no-search:$dispatched)" ;;
         install.*)
             [[ "$dispatched" == *"kox-install-set:preview"* ]] \
                 || audit_fail="$audit_fail $id(no-preview:$dispatched)" ;;
@@ -317,7 +320,7 @@ done
 # not contain a real `kox update`. C21 requires dispatch-boundary
 # resolution (bare names via PATH). Static guard + behavioural proof:
 guard_ok=1
-for s in kox-update-gui kox-install-set kox-pkg-search; do
+for s in kox-update-gui kox-install-set kox-pkg-search kox-aur-search; do
     if grep -q '\$SELF_DIR/kox' "$ROOT/.local/bin/$s"; then guard_ok=0; fi
 done
 [[ $guard_ok -eq 1 ]] \
