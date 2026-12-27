@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+# kox-doctor-gui — sudo-free doctor results as a fuzzel list (C13/C11).
+#
+# Runs tests/check.sh doctor (repo-side runner; it never invokes sudo),
+# renders each [PASS]/[WARN]/[FAIL]/[SKIP] row verbatim in fuzzel, and
+# shows the selected row's full text as a mako notification. No
+# terminal anywhere. Note: a check.sh run includes the Phase 6
+# manifest-identical fixture pass, so the list may take some seconds
+# to appear — that latency is inherited from the runner, documented
+# in ground-truth §16.
+#
+# Seam: KOX_DOCTOR_CHECK overrides the check.sh path (fixtures).
+set -u
+
+CHECK="${KOX_DOCTOR_CHECK:-$HOME/KOX-OS/tests/check.sh}"
+notify() { command -v notify-send >/dev/null 2>&1 && notify-send "KOX Doctor" "$1" >/dev/null 2>&1 || true; }
+
+[[ -n "${WAYLAND_DISPLAY:-}" ]] || exit 1
+command -v fuzzel >/dev/null 2>&1 || exit 1
+if [[ ! -r "$CHECK" ]]; then
+    notify "check.sh not found at $CHECK"
+    exit 1
+fi
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+bash "$CHECK" doctor > "$WORK/out.txt" 2>&1 || true   # rows are the content; rc is not fatal here
+
+grep -E '^\[(PASS|WARN|FAIL|SKIP)\]' "$WORK/out.txt" > "$WORK/rows.txt" || true
+[[ -s "$WORK/rows.txt" ]] || { notify "No doctor rows produced"; exit 1; }
+
+choice="$(fuzzel --dmenu --prompt-only="Doctor: " --placeholder="KOX Doctor — select a row" \
+    < "$WORK/rows.txt" 2>/dev/null)" || exit 0
+[[ -n "$choice" ]] || exit 0
+row="$(grep -F -m1 -- "$choice" "$WORK/rows.txt" || true)"
+[[ -n "$row" ]] || exit 0
+notify "$row"
+exit 0

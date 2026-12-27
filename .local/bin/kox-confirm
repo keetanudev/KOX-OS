@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# kox-confirm "<action-label>" — two-item fuzzel confirm (C16).
+#
+# Lists Cancel FIRST (fuzzel preselects by position, so the safe
+# choice is the default focus), Confirm second. Esc / empty / any
+# other line = cancel. Returns 0 only on the exact Confirm line.
+# Never auto-accepts: no --auto-select, no timeout, no default-yes.
+# Usage: kox-confirm "Reboot" && do-reboot
+set -u
+
+label="${1:?usage: kox-confirm <action-label>}"
+[[ -n "${WAYLAND_DISPLAY:-}" ]] || exit 1
+command -v fuzzel >/dev/null 2>&1 || exit 1
+
+choice="$(printf '%s\n' 'Cancel' "Confirm $label" \
+    | fuzzel --dmenu --prompt-only="$label? " --placeholder="Cancel is safe" 2>/dev/null)" || exit 1
+[[ "$choice" == "Confirm $label" ]]

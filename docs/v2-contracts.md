@@ -355,6 +355,15 @@ produces output) is the backstop, not the mechanism.
 
 ## C15. Menu output is never eval'd (D5)
 
+**C15/C16 satisfaction note (v2.1 Phase 4):** implemented —
+`kox-menu` dispatches only via its hardcoded id→argv table after an
+exact whole-line match against repo-owned `menu.d/*.txt` rows
+(metachar-label fixtures prove no expansion); destructive ids route
+through `kox-confirm` (Cancel first, Esc=cancel). Learn-palette
+execution runs only the `bindings.lua` literal for the matched row
+(JSON args are opaque dispatcher ids on this Hyprland build, so
+dispatcher/function binds are view-only — ground truth §16.2).
+
 contract:menu-no-eval — `kox-menu` matches fuzzel's stdout line
 **exactly, whole-line** against an internal table built solely from
 repo-owned data (section definitions, bind registry, curated sets).

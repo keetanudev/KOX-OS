@@ -315,11 +315,11 @@ static_count() { # $1=config-dir -> sourced installer derivation
     static_bind_count "$1" )
 }
 [[ "$(static_count "$CFG")" == "11" ]] && ok "static synthetic: 5 + loop 3x2 = 11 (rescue excluded)" || bad "static synthetic count ($(static_count "$CFG"))"
-# Repo cross-check: the expected 121 is a FIXTURE expectation over the
-# current repo config (94 textual - 3 loop-body + 30 loop-expanded;
-# v2.1 Phase 2 added Super+Ctrl+S / Super+Ctrl+Shift+S and Phase 3 Super+Ctrl+I over the 118
+# Repo cross-check: the expected 122 is a FIXTURE expectation over the
+# current repo config (95 textual - 3 loop-body + 30 loop-expanded;
+# v2.1 Phase 2 added Super+Ctrl+S / Super+Ctrl+Shift+S and Phase 3 Super+Ctrl+I and Phase 4 Super+Alt+Space over the 118
 # baseline), asserted here only — never a baseline in checker/installer code.
-[[ "$(static_count "$ROOT/.config/hypr")" == "121" ]] && ok "repo cross-check: static derivation == 121" || bad "repo cross-check ($(static_count "$ROOT/.config/hypr"))"
+[[ "$(static_count "$ROOT/.config/hypr")" == "122" ]] && ok "repo cross-check: static derivation == 122" || bad "repo cross-check ($(static_count "$ROOT/.config/hypr"))"
 cat > "$CFG/bindings.lua" <<'EOF'
 local function safe_bind(keys, action, opts)
   local ok, err = pcall(hl.bind, keys, action, opts)
@@ -352,7 +352,7 @@ check_contains "$WORK/dryhuman.log" "Plan summary:" "human plan summary"
 [[ "$(tree_hash "$H_DRY")" == "$dry_hash_before" ]] && ok "human dry-run also zero-write" || bad "human dry-run zero-write"
 
 echo "== manifest writing (real deploy) =="
-check_contains "$H_REAL/.local/state/kox/manifest" "bind_count=121" "manifest bind_count is STATIC count of deployed repo config"
+check_contains "$H_REAL/.local/state/kox/manifest" "bind_count=122" "manifest bind_count is STATIC count of deployed repo config"
 check_contains "$H_REAL/.local/state/kox/manifest" "bind_count_live=3" "manifest bind_count_live is informational stub-session count"
 grep -q '^deployed_at=[0-9]' "$H_REAL/.local/state/kox/manifest" && ok "manifest deployed_at epoch" || bad "manifest deployed_at"
 [[ -z "$(find "$H_REAL/.local/state/kox" -name '.manifest.*' 2>/dev/null)" ]] && ok "manifest atomic (no temp leftovers)" || bad "manifest temp leftovers"
@@ -383,7 +383,7 @@ chmod +x "$WORK/stubbin-fail/hyprctl"
   write_deploy_manifest >/dev/null 2>&1
 )
 [[ ! -e "$HOME/.local/state/kox/manifest" ]] && ok "no-session fixture: live manifest untouched (no leak)" || bad "no-session fixture leaked a live manifest"
-check_contains "$H_REAL/.local/state/kox/manifest" "bind_count=121" "no-session deploy still writes real STATIC bind_count"
+check_contains "$H_REAL/.local/state/kox/manifest" "bind_count=122" "no-session deploy still writes real STATIC bind_count"
 check_contains "$H_REAL/.local/state/kox/manifest" "bind_count_live=UNVERIFIED" "no-session live field UNVERIFIED (informational only)"
 
 echo "== binds row integration (real tests/check.sh doctor) =="

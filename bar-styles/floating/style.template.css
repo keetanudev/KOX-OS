@@ -175,6 +175,23 @@ window#waybar > box {
     padding-bottom: 0;
 }
 
+
+/* KOX menu button (custom/menu, v2.1 Phase 4): launcher pill in
+   modules-left, mirroring #custom-power's metrics. Existing palette
+   only; micro-tier transition (0.15s ease) as on the other pills. */
+#custom-menu {
+    color: #f8f8f2;
+    background-color: rgba(25, 27, 32, 0.95);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    border-radius: 8px;
+    margin: 2px 0 2px 10px;
+    padding: 0 8px;
+    transition: background-color 0.15s ease;
+}
+#custom-menu:hover {
+    background-color: rgba(255, 255, 255, 0.07);
+}
+
 #custom-power {
     color: rgba(248, 248, 242, 0.82);
     background-color: rgba(24, 26, 32, 0.82);

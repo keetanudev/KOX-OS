@@ -245,6 +245,8 @@ safe_bind(mainMod .. " + CTRL + S", hl.dsp.exec_cmd(sudo_tool .. " picker"))
 safe_bind(mainMod .. " + CTRL + SHIFT + S", hl.dsp.exec_cmd(sudo_tool .. " disarm"))
 -- kox-caffeine stay-awake toggle (v2.1 Phase 3, D4).
 safe_bind(mainMod .. " + CTRL + I", hl.dsp.exec_cmd(home .. "/.local/bin/kox-caffeine toggle"))
+-- KOX root menu (v2.1 Phase 4).
+safe_bind(mainMod .. " + ALT + Space", hl.dsp.exec_cmd(home .. "/.local/bin/kox-menu root"))
 -- Zoom in/out (same idea as Omarchy cursor zoom)
 if hl.get_config then
   safe_bind(mainMod .. " + CTRL + Z", function()

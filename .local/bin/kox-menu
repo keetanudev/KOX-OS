@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# kox-menu — flat fuzzy KOX menu (v2.1 Phase 4, D5/C11/C15/C16).
+#
+#   root            all sections, prefixed, one fuzzel list
+#   section <name>  one section file only (drill-down)
+#   exec <id>       run an action-id directly (chords bypass the picker)
+#
+# Data: $KOX_MENU_DATA_DIR/*.txt (default ~/.local/share/kox/menu.d),
+# one `label|action-id` per line; the section prefix is filename-derived
+# (`system.txt` -> `System › label`). The action table below is the
+# ONLY source of commands: fuzzel output is matched by exact whole
+# line to a data row, the row's id is looked up here, and argv is built
+# from this table — menu text is never eval'd, expanded, or parsed
+# into commands (C15). Unknown line/id = no-op (exec: exit 2).
+#
+# Destructive ids (logout/reboot/poweroff) pass through kox-confirm
+# (Cancel first, C16) even via `exec`.
+set -u
+
+DATA_DIR="${KOX_MENU_DATA_DIR:-$HOME/.local/share/kox/menu.d}"
+SECTION_ORDER=(appearance system learn)
+
+# --- action table: id -> argv words (repo-owned; the ONLY executables) ---
+declare -A ACTIONS=(
+    [appearance.theme]='kox theme'
+    [appearance.wallpaper]='kox wallpaper'
+    [appearance.bar]='kox bar'
+    [appearance.cursor]='kox cursor'
+    [appearance.scale]='kox scale'
+    [system.caffeine-toggle]='kox-caffeine toggle'
+    [system.sudo-picker]='kox-sudo picker'
+    [system.sudo-relock]='kox-sudo disarm'
+    [system.doctor]='kox-doctor-gui'
+    [system.lock]='kox lock'
+    [system.logout]='__confirm_logout__'
+    [system.reboot]='__confirm_reboot__'
+    [system.poweroff]='__confirm_poweroff__'
+    [learn.keybinds]='kox-learn-keybinds'
+)
+
+section_title() { # capitalize first letter (appearance -> Appearance)
+    local s="$1"
+    printf '%s%s' "$(printf '%s' "${s:0:1}" | tr '[:lower:]' '[:upper:]')" "${s:1}"
+}
+
+MENU_TEXT=""
+declare -A LABEL_TO_ID=()
+build_list() { # build_list [section] — fills MENU_TEXT + LABEL_TO_ID (no subshell!)
+    local only="${1:-}" name file title line label id full chunk
+    MENU_TEXT=""
+    LABEL_TO_ID=()
+    for name in "${SECTION_ORDER[@]}"; do
+        [[ -z "$only" || "$only" == "$name" ]] || continue
+        file="$DATA_DIR/$name.txt"
+        [[ -r "$file" ]] || continue
+        title="$(section_title "$name")"
+        while IFS= read -r line; do
+            [[ -n "$line" && "$line" != \#* ]] || continue
+            label="${line%%|*}"; id="${line#*|}"
+            [[ "$label" != "$line" && -n "$id" ]] || continue
+            full="$title › $label"
+            printf -v chunk '%s\n' "$full"
+            MENU_TEXT+="$chunk"
+            LABEL_TO_ID["$full"]="$id"
+        done < "$file"
+    done
+}
+
+run_action() { # run_action <id> — dispatch via the table only
+    local id="$1" spec="${ACTIONS[$1]:-}"
+    [[ -n "$spec" ]] || return 2
+    case "$spec" in
+        __confirm_reboot__)
+            command -v kox-confirm >/dev/null 2>&1 || return 1
+            kox-confirm "Reboot" || return 0
+            systemctl reboot ;;
+        __confirm_poweroff__)
+            command -v kox-confirm >/dev/null 2>&1 || return 1
+            kox-confirm "Power off" || return 0
+            systemctl poweroff ;;
+        __confirm_logout__)
+            command -v kox-confirm >/dev/null 2>&1 || return 1
+            kox-confirm "Log out" || return 0
+            cachy-hyprctl dispatch 'hl.dsp.exit()' ;;
+        *)
+            local -a argv=()
+            read -ra argv <<< "$spec"
+            "${argv[@]}" ;;
+    esac
+}
+
+cmd_exec() {
+    local id="${1:-}"
+    [[ -n "$id" && -n "${ACTIONS[$id]:-}" ]] || {
+        printf 'kox-menu exec: unknown action id: %s\n' "$id" >&2
+        return 2
+    }
+    run_action "$id"
+}
+
+cmd_pick() { # cmd_pick [section]
+    local only="${1:-}"
+    [[ -n "${WAYLAND_DISPLAY:-}" ]] || return 1
+    command -v fuzzel >/dev/null 2>&1 || return 1
+    local choice id
+    build_list "$only"
+    [[ -n "$MENU_TEXT" ]] || return 0
+    choice="$(printf '%s' "$MENU_TEXT" \
+        | fuzzel --dmenu --prompt-only="KOX: " --placeholder="KOX Menu" --only-match 2>/dev/null)" || return 0
+    [[ -n "$choice" ]] || return 0
+    id="${LABEL_TO_ID[$choice]:-}"
+    [[ -n "$id" ]] || return 0   # unknown line: logged no-op (C15)
+    run_action "$id"
+}
+
+usage() {
+    printf '%s\n' 'usage: kox-menu <root|section <name>|exec <action-id>>' >&2
+}
+
+main() {
+    case "${1:-}" in
+        root)            cmd_pick "" ;;
+        section)         cmd_pick "${2:-}" ;;
+        exec)            cmd_exec "${2:-}" ;;
+        *)               usage; return 2 ;;
+    esac
+}
+
+main "$@"

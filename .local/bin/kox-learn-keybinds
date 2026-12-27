@@ -1,0 +1,115 @@
+#!/usr/bin/env bash
+# kox-learn-keybinds — Learn palette (v2.1 Phase 4, D8: Enter EXECUTES).
+#
+# Renders every live Hyprland bind (`hyprctl binds -j`) as a fuzzel
+# list. Executability reality (VERIFIED on Hyprland 0.57.2): the JSON
+# `arg` field is an opaque numeric dispatcher id — binds CANNOT be
+# re-dispatched from JSON alone. So:
+#
+#   EXECUTABLE  exec_cmd binds whose command is a plain string literal
+#               in the deployed bindings.lua and whose key combo
+#               matches this JSON row. Enter runs that repo-owned
+#               command (the same command the bind itself would run).
+#   VIEW ONLY   everything else: Lua dispatcher objects (focus/move/…),
+#               function binds, mouse binds, and exec binds whose
+#               command is built by concatenation/variables in Lua.
+#               Marked "(view only)"; Enter shows a mako detail notice.
+#
+# The fuzzel line only SELECTS a row (exact match); the executed
+# string comes from bindings.lua, never from menu text (C15).
+# Seams: KOX_LEARN_BINDINGS (default ~/.config/hypr/bindings.lua).
+set -u
+
+notify() { command -v notify-send >/dev/null 2>&1 && notify-send "KOX Learn" "$1" >/dev/null 2>&1 || true; }
+
+[[ -n "${WAYLAND_DISPLAY:-}" ]] || exit 1
+command -v fuzzel >/dev/null 2>&1 || exit 1
+command -v hyprctl >/dev/null 2>&1 || { notify "hyprctl unavailable"; exit 1; }
+command -v python3 >/dev/null 2>&1 || { notify "python3 unavailable"; exit 1; }
+
+BINDINGS_LUA="${KOX_LEARN_BINDINGS:-$HOME/.config/hypr/bindings.lua}"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+
+if ! hyprctl binds -j > "$WORK/binds.json" 2>/dev/null || [[ ! -s "$WORK/binds.json" ]]; then
+    notify "Could not read live binds (hyprctl)"
+    exit 1
+fi
+
+# TSV rows: label \t executable(0/1) \t command-or-detail
+python3 - "$WORK/binds.json" "$BINDINGS_LUA" > "$WORK/rows.tsv" <<'PY'
+import json, re, sys
+
+MODBITS = [(1, "SHIFT"), (2, "CAPS"), (4, "CTRL"), (8, "ALT"),
+           (16, "MOD2"), (32, "MOD3"), (64, "SUPER"), (128, "MOD5")]
+ORDER = ["SHIFT", "CAPS", "CTRL", "ALT", "MOD2", "MOD3", "SUPER", "MOD5"]
+
+def canon(mods, key):
+    toks = [m.strip().upper() for m in mods if m.strip()]
+    toks.append(key.strip().upper())
+    return "+".join(sorted(set(toks), key=lambda t: (ORDER.index(t) if t in ORDER else 99, t)))
+
+exec_by_key = {}
+try:
+    lua = open(sys.argv[2], encoding="utf-8", errors="ignore").read()
+except OSError:
+    lua = ""
+for line in lua.splitlines():
+    line = line.strip()
+    if not line.startswith("safe_bind(") or "hl.dsp.exec_cmd(" not in line:
+        continue
+    m = re.search(r'safe_bind\((?P<key>[^,]*?),\s*hl\.dsp\.exec_cmd\("(?P<cmd>[^"]*)"\)\)', line)
+    if not m:
+        continue
+    keyexpr, cmd = m.group("key"), m.group("cmd")
+    # Key forms we can normalise safely: "SUPER + CTRL + S" literals and
+    # mainMod .. " + CTRL + S". Anything with other concatenation or
+    # variables stays unmatched (view-only).
+    km = re.fullmatch(r'mainMod\s*\.\.\s*"\s*\+\s*([^"]*)"', keyexpr.strip())
+    if km:
+        mods = ["SUPER"] + km.group(1).split("+")
+        key = mods.pop()
+        exec_by_key.setdefault(canon(mods, key), cmd)
+        continue
+    km = re.fullmatch(r'"([^"]*)"', keyexpr.strip())
+    if km:
+        parts = [p.strip() for p in km.group(1).split("+")]
+        exec_by_key.setdefault(canon(parts[:-1], parts[-1]), cmd)
+
+try:
+    binds = json.load(open(sys.argv[1], encoding="utf-8"))
+except Exception:
+    binds = []
+
+for b in binds:
+    mods = [name for bit, name in MODBITS if b.get("modmask", 0) & bit]
+    key = b.get("key") or (("mouse:" + str(b.get("keycode"))) if b.get("keycode") else "?")
+    combo = canon(mods, key)
+    disp = b.get("dispatcher", "?")
+    desc = (b.get("description") or "").strip()
+    cmd = exec_by_key.get(combo)
+    if cmd:
+        action = desc or cmd
+        print(f"{combo} — {action}\t1\t{cmd}")
+    else:
+        short = disp.replace("HL.Dispatcher(", "").rstrip(")")
+        action = desc or short
+        print(f"{combo} — {action} (view only)\t0\t{disp} arg={b.get('arg','')}")
+PY
+
+[[ -s "$WORK/rows.tsv" ]] || { notify "No binds to show"; exit 1; }
+
+choice="$(cut -f1 "$WORK/rows.tsv" \
+    | fuzzel --dmenu --prompt-only="Binds: " --placeholder="Type to search binds" 2>/dev/null)" || exit 0
+[[ -n "$choice" ]] || exit 0
+
+row="$(grep -F -m1 -- "$choice" "$WORK/rows.tsv" || true)"
+[[ -n "$row" ]] || exit 0
+IFS=$'\t' read -r _label executable payload <<< "$row"
+if [[ "$executable" == "1" ]]; then
+    # $payload is the exact exec_cmd literal from bindings.lua.
+    setsid sh -c "$payload" >/dev/null 2>&1 < /dev/null &
+else
+    notify "$payload"
+fi
+exit 0

@@ -199,8 +199,8 @@ check_waybar() {
 }
 
 check_privileges() {
-    # C13 (v2.1): doctor NEVER invokes sudo/doas — no `sudo -n true`,
-    # no `sudo -n -l`, no timestamp touch. Presence + group + the
+    # C13 (v2.1): doctor NEVER invokes sudo/doas — no non-interactive
+    # sudo probes, no timestamp touch. Presence + group + the
     # kox-sudo state file (read-only) compose the row. A diagnostic
     # must never extend a credential window it merely reports on.
     local have_sudo=0 have_doas=0

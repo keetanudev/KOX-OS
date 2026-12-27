@@ -23,9 +23,19 @@
     "margin-left": 0,
     "margin-right": 0,
 
-    "modules-left": [],
+    "modules-left": ["custom/menu"],
     "modules-center": ["custom/bluetooth#ghost", "custom/wifi#ghost", "pulseaudio#ghost", "custom/battery#ghost", "hyprland/workspaces", "clock", "custom/wifi", "custom/bluetooth", "pulseaudio", "custom/battery", "custom/power", "hyprland/workspaces#ghost"],
     "modules-right": ["custom/sudo-timer", "custom/caffeine", "custom/recording"],
+
+    // KOX root menu button (v2.1 Phase 4): format-only module (the
+    // custom/power precedent), no exec, no polling. In modules-left
+    // so the centred ghost-notch metrics stay untouched.
+    "custom/menu": {
+        "format": "󰀻",
+        "on-click": "~/.local/bin/kox-menu root",
+        "tooltip": true,
+        "tooltip-format": "KOX Menu"
+    },
 
     "hyprland/workspaces": {
         "persistent-workspaces": {"*": 3}
