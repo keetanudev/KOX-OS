@@ -20,7 +20,7 @@ mkstub() { # mkstub <name> — logs "name:args" to stub log
     printf '#!/usr/bin/env bash\nprintf "%s:%%s\\n" "$*" >> "$KOX_STUB_LOG"\nexit 0\n' "$1" > "$STUB/$1"
     chmod +x "$STUB/$1"
 }
-for c in kox kox-caffeine kox-sudo kox-doctor-gui kox-learn-keybinds cachy-hyprctl systemctl notify-send; do
+for c in kox kox-caffeine kox-sudo kox-doctor-gui kox-learn-keybinds cachy-hyprctl systemctl notify-send kox-update-gui kox-install-set kox-scale-picker; do
     mkstub "$c"
 done
 cat > "$STUB/fuzzel" <<'EOF'
@@ -278,6 +278,40 @@ done
 [[ $id_ok -eq 1 ]] \
     && ok "id integrity: every data-file id resolves in the action table" \
     || bad "id integrity"
+
+# ---- M1 audit: every action-id reaches a defined stop point ----------------
+# Dispatch-level stubs (kox-update-gui/kox-install-set included) so no
+# real sibling script can bypass the sandbox; fuzzel OUT empty makes
+# every confirm cancel and every preview stop at its first prompt.
+printf '' > "$KOX_STUB_FUZZEL_OUT"
+audit_ids="$(grep -oE '^\s+\[[a-z0-9.-]+\]=' "$ROOT/.local/bin/kox-menu" | tr -d ' []=' | sort -u)"
+audit_fail=""
+for id in $audit_ids; do
+    before="$(wc -l < "$KOX_STUB_LOG")"
+    run_menu exec "$id" >/dev/null 2>&1; rc=$?
+    dispatched="$(tail -n +"$((before + 1))" "$KOX_STUB_LOG")"
+    if (( rc != 0 )); then
+        audit_fail="$audit_fail $id(rc=$rc)"
+        continue
+    fi
+    case "$id" in
+        system.logout|system.reboot|system.poweroff)
+            # Defined stop = confirm cancelled: no destructive dispatch.
+            [[ "$dispatched" != *"systemctl:"* && "$dispatched" != *"cachy-hyprctl:"* ]] \
+                || audit_fail="$audit_fail $id(not-cancelled)" ;;
+        appearance.scale)
+            [[ "$dispatched" == *"kox-scale-picker:"* ]] \
+                || audit_fail="$audit_fail $id(scale-not-picker:$dispatched)" ;;
+        install.*)
+            [[ "$dispatched" == *"kox-install-set:preview"* ]] \
+                || audit_fail="$audit_fail $id(no-preview:$dispatched)" ;;
+        *)
+            [[ -n "$dispatched" ]] || audit_fail="$audit_fail $id(no-dispatch)" ;;
+    esac
+done
+[[ -z "$audit_fail" ]] \
+    && ok "M1 audit: all $(printf '%s' "$audit_ids" | wc -w) action-ids reach a defined stop point" \
+    || bad "M1 audit failures:$audit_fail"
 
 printf '\nkox-menu fixtures: %s passed, %s failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

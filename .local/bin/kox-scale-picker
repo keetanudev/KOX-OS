@@ -1,0 +1,33 @@
+#!/usr/bin/env bash
+# kox-scale-picker — GUI scale selector (v2.1 M1 repair).
+#
+# The menu's appearance.scale entry previously ran bare `kox scale`,
+# which prints usage and exits (kox-scale requires an operand) — a
+# dead entry found by the M1 audit. This picker lists the supported
+# sizes (integers 9-20, reference 11), marks the current one, and runs
+# `kox scale <n>` on selection. Esc/empty = no-op. No terminal typing.
+set -u
+
+[[ -n "${WAYLAND_DISPLAY:-}" ]] || exit 1
+command -v fuzzel >/dev/null 2>&1 || exit 1
+
+current=""
+if command -v kox-scale >/dev/null 2>&1; then
+    current="$(kox-scale current 2>/dev/null | sed -n 's/.*UI scale: \([0-9]*\).*/\1/p' | head -1)"
+fi
+
+list=""
+for n in 9 10 11 12 13 14 15 16 17 18 19 20; do
+    if [[ "$n" == "$current" ]]; then
+        list+="$n (current)"$'\n'
+    else
+        list+="$n"$'\n'
+    fi
+done
+
+choice="$(printf '%s' "$list" | fuzzel --dmenu \
+    --prompt="UI scale: " --placeholder="Scale 9-20 (11 = reference)" 2>/dev/null)" || exit 0
+# NB: --prompt (not --prompt-only): list mode must read stdin (hotfix 56a9bdc).
+choice="${choice%% *}"
+[[ "$choice" =~ ^(9|1[0-9]|20)$ ]] || exit 0
+exec kox scale "$choice"
