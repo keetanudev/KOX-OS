@@ -200,5 +200,84 @@ else
     ok "sudo-free: grep 'sudo -n' .local/bin/kox = zero matches (C13)"
 fi
 
+# ---- Hotfix regressions (2026-12-27): zero-rows incident ----------------------
+# Root cause was --prompt-only on list menus (fuzzel discards stdin,
+# --lines=0). Fixtures above stub fuzzel and cannot see flag semantics,
+# so these guard the flag, the default path, parity, and id integrity.
+
+# (a) --prompt-only guard: list menus must use --prompt; only the
+#     input-only askpass may keep --prompt-only.
+guard_ok=1
+for s in kox-menu kox-confirm kox-learn-keybinds kox-doctor-gui kox-install-set kox-view-log; do
+    grep -q 'prompt-only' "$ROOT/.local/bin/$s" && guard_ok=0
+done
+[[ "$(grep -c 'prompt-only' "$ROOT/.local/bin/kox-sudo")" -eq 1 ]] || guard_ok=0
+[[ $guard_ok -eq 1 ]] \
+    && ok "hotfix guard: no --prompt-only in list menus (askpass only)" \
+    || bad "hotfix guard: --prompt-only in a list menu"
+
+export KOX_STUB_QUEUE="$WORK/fuzzel-queue"; : > "$KOX_STUB_QUEUE"
+# (b) Default-path: KOX_MENU_DATA_DIR unset, fixture HOME like a real deploy.
+FH="$WORK/home"
+mkdir -p "$FH/.local/share/kox"
+cp -a "$ROOT/.local/share/kox/menu.d" "$FH/.local/share/kox/"
+cp -a "$ROOT/.local/share/kox/package-sets" "$FH/.local/share/kox/"
+expected_rows=0
+for f in "$FH/.local/share/kox/menu.d/"*.txt; do
+    expected_rows=$(( expected_rows + $(grep -cvE '^[[:space:]]*(#|$)' "$f") ))
+done
+: > "$KOX_STUB_QUEUE"
+env -u KOX_MENU_DATA_DIR HOME="$FH" PATH="$STUB:$ROOT/.local/bin:$PATH" \
+    WAYLAND_DISPLAY=wayland-fake "$ROOT/.local/bin/kox-menu" root >/dev/null 2>&1
+got_rows="$(grep -c . "$KOX_STUB_FUZZEL_IN" 2>/dev/null || echo 0)"
+[[ "$got_rows" -eq "$expected_rows" && "$got_rows" -gt 0 ]] \
+    && ok "default-path: unset env feeds fuzzel $got_rows rows (expected $expected_rows)" \
+    || bad "default-path row count (got $got_rows want $expected_rows)"
+
+# (c) Every section non-empty on BOTH paths.
+sec_ok=1
+for s in appearance system learn install; do
+    : > "$KOX_STUB_QUEUE"; : > "$KOX_STUB_FUZZEL_IN"
+    run_menu section "$s" >/dev/null 2>&1
+    grep -q . "$KOX_STUB_FUZZEL_IN" || sec_ok=0
+    : > "$KOX_STUB_QUEUE"; : > "$KOX_STUB_FUZZEL_IN"
+    env -u KOX_MENU_DATA_DIR HOME="$FH" PATH="$STUB:$ROOT/.local/bin:$PATH" \
+        WAYLAND_DISPLAY=wayland-fake "$ROOT/.local/bin/kox-menu" section "$s" >/dev/null 2>&1
+    grep -q . "$KOX_STUB_FUZZEL_IN" || sec_ok=0
+done
+[[ $sec_ok -eq 1 ]] \
+    && ok "sections: appearance/system/learn/install non-empty on both paths" \
+    || bad "sections non-empty both paths"
+
+# (d) Deploy parity + readability (where a deployed copy exists it must
+#     hash-match the repo; repo files must be non-empty + readable).
+parity_ok=1
+for f in kox-menu kox-confirm kox-learn-keybinds kox-doctor-gui kox-install-set \
+         kox-update-gui kox-view-log kox-notify-actions kox-sudo kox-caffeine; do
+    [[ -s "$ROOT/.local/bin/$f" && -r "$ROOT/.local/bin/$f" ]] || parity_ok=0
+    if [[ -e "$HOME/.local/bin/$f" ]]; then
+        [[ "$(sha256sum < "$ROOT/.local/bin/$f")" == "$(sha256sum < "$HOME/.local/bin/$f")" ]] || parity_ok=0
+    fi
+done
+for f in "$ROOT/.local/share/kox/menu.d/"*.txt "$ROOT/.local/share/kox/package-sets/"*.txt; do
+    [[ -s "$f" && -r "$f" ]] || parity_ok=0
+    rel="${f#$ROOT/.local/share/kox/}"
+    if [[ -e "$HOME/.local/share/kox/$rel" ]]; then
+        [[ "$(sha256sum < "$f")" == "$(sha256sum < "$HOME/.local/share/kox/$rel")" ]] || parity_ok=0
+    fi
+done
+[[ $parity_ok -eq 1 ]] \
+    && ok "deploy parity: repo files non-empty/readable; deployed copies hash-match" \
+    || bad "deploy parity"
+
+# (e) Id integrity: every data-file action-id resolves in the table.
+id_ok=1
+for id in $(grep -hE '^[^\#]' "$ROOT/.local/share/kox/menu.d/"*.txt | cut -d'|' -f2 | sort -u); do
+    grep -Fq "[$id]=" "$ROOT/.local/bin/kox-menu" || id_ok=0
+done
+[[ $id_ok -eq 1 ]] \
+    && ok "id integrity: every data-file id resolves in the action table" \
+    || bad "id integrity"
+
 printf '\nkox-menu fixtures: %s passed, %s failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

@@ -100,7 +100,7 @@ PY
 [[ -s "$WORK/rows.tsv" ]] || { notify "No binds to show"; exit 1; }
 
 choice="$(cut -f1 "$WORK/rows.tsv" \
-    | fuzzel --dmenu --prompt-only="Binds: " --placeholder="Type to search binds" 2>/dev/null)" || exit 0
+    | fuzzel --dmenu --prompt="Binds: " --placeholder="Type to search binds" 2>/dev/null)" || exit 0
 [[ -n "$choice" ]] || exit 0
 
 row="$(grep -F -m1 -- "$choice" "$WORK/rows.tsv" || true)"

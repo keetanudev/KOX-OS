@@ -111,7 +111,7 @@ cmd_pick() { # cmd_pick [section]
     build_list "$only"
     [[ -n "$MENU_TEXT" ]] || return 0
     choice="$(printf '%s' "$MENU_TEXT" \
-        | fuzzel --dmenu --prompt-only="KOX: " --placeholder="KOX Menu" --only-match 2>/dev/null)" || return 0
+        | fuzzel --dmenu --prompt="KOX: " --placeholder="KOX Menu" --only-match 2>/dev/null)" || return 0
     [[ -n "$choice" ]] || return 0
     id="${LABEL_TO_ID[$choice]:-}"
     [[ -n "$id" ]] || return 0   # unknown line: logged no-op (C15)

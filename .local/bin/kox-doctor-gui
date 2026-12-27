@@ -29,7 +29,7 @@ bash "$CHECK" doctor > "$WORK/out.txt" 2>&1 || true   # rows are the content; rc
 grep -E '^\[(PASS|WARN|FAIL|SKIP)\]' "$WORK/out.txt" > "$WORK/rows.txt" || true
 [[ -s "$WORK/rows.txt" ]] || { notify "No doctor rows produced"; exit 1; }
 
-choice="$(fuzzel --dmenu --prompt-only="Doctor: " --placeholder="KOX Doctor — select a row" \
+choice="$(fuzzel --dmenu --prompt="Doctor: " --placeholder="KOX Doctor — select a row" \
     < "$WORK/rows.txt" 2>/dev/null)" || exit 0
 [[ -n "$choice" ]] || exit 0
 row="$(grep -F -m1 -- "$choice" "$WORK/rows.txt" || true)"

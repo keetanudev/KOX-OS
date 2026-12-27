@@ -109,7 +109,7 @@ cmd_preview() {
     done <<< "$(read_lines "$SETS_DIR/$id.aur.txt")"
     list+="Install $label…"$'\n'
     local choice
-    choice="$(printf '%s' "$list" | fuzzel --dmenu --prompt-only="$label: " \
+    choice="$(printf '%s' "$list" | fuzzel --dmenu --prompt="$label: " \
         --placeholder="$label package set" 2>/dev/null)" || return 0
     [[ "$choice" == "Install $label…" ]] || return 0
     cmd_install "$id"

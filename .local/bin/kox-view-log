@@ -24,7 +24,7 @@ else
     cat "$log" > "$WORK/list.txt"
 fi
 
-choice="$(fuzzel --dmenu --prompt-only="Log: " --placeholder="$log" \
+choice="$(fuzzel --dmenu --prompt="Log: " --placeholder="$log" \
     < "$WORK/list.txt" 2>/dev/null)" || exit 0
 [[ -n "$choice" ]] || exit 0
 command -v notify-send >/dev/null 2>&1 && notify-send "KOX log" "$choice" >/dev/null 2>&1 || true

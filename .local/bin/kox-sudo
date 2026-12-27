@@ -215,7 +215,7 @@ cmd_picker() {
     command -v fuzzel >/dev/null 2>&1 || return 1
     local choice
     choice="$(printf '%s\n' '15 minutes' '30 minutes' '60 minutes' 'Until logout' 'Disable' \
-        | fuzzel --dmenu --prompt-only="Sudo: " --placeholder="Passwordless sudo for…" 2>/dev/null)" || return 0
+        | fuzzel --dmenu --prompt="Sudo: " --placeholder="Passwordless sudo for…" 2>/dev/null)" || return 0
     [[ -n "$choice" ]] || return 0
     case "$choice" in
         '15 minutes')   cmd_arm 15 ;;
