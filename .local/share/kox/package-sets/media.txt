@@ -3,3 +3,6 @@ mpv
 vlc
 yt-dlp
 mediainfo
+obs-studio
+gimp
+inkscape

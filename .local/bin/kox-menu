@@ -18,7 +18,19 @@
 set -u
 
 DATA_DIR="${KOX_MENU_DATA_DIR:-$HOME/.local/share/kox/menu.d}"
-SECTION_ORDER=(appearance system install learn)
+SECTION_ORDER=(style setup system install learn)
+# Approved root tree (M3): section entries only, plus direct actions.
+ROOT_ENTRIES=(
+    'Apps|root.apps'
+    'Learn|__section_learn__'
+    'Style|__section_style__'
+    'Setup|__section_setup__'
+    'Install|__section_install__'
+    'Update|system.update'
+    'About|root.about'
+    'System|__section_system__'
+    'Search everything…|__flat__'
+)
 
 # --- action table: id -> argv words (repo-owned; the ONLY executables) ---
 declare -A ACTIONS=(
@@ -37,6 +49,9 @@ declare -A ACTIONS=(
     [install.dev]='kox-install-set preview dev'
     [install.fonts]='kox-install-set preview fonts'
     [install.utils]='kox-install-set preview utils'
+    [install.search]='kox-pkg-search'
+    [root.apps]='cachy-launcher'
+    [root.about]='kox-about'
     [system.logout]='__confirm_logout__'
     [system.reboot]='__confirm_reboot__'
     [system.poweroff]='__confirm_poweroff__'
@@ -103,6 +118,32 @@ cmd_exec() {
     run_action "$id"
 }
 
+cmd_root() {
+    # Unified tree (M3): root shows section entries only; selecting a
+    # section drills down via cmd_pick; "Search everything…" runs the
+    # flat leaf list (the pre-M3 root behaviour, preserved).
+    [[ -n "${WAYLAND_DISPLAY:-}" ]] || return 1
+    command -v fuzzel >/dev/null 2>&1 || return 1
+    local -A root_map=()
+    local list="" entry label target
+    for entry in "${ROOT_ENTRIES[@]}"; do
+        label="${entry%%|*}"; target="${entry#*|}"
+        list+="$label"$'\n'
+        root_map["$label"]="$target"
+    done
+    local choice
+    choice="$(printf '%s' "$list" | fuzzel --dmenu --prompt="KOX: " \
+        --placeholder="KOX Menu" --only-match 2>/dev/null)" || return 0
+    [[ -n "$choice" ]] || return 0
+    target="${root_map[$choice]:-}"
+    case "$target" in
+        __section_*) local sec="${target#__section_}"; cmd_pick "${sec%__}" ;;
+        __flat__)    cmd_pick "" ;;
+        "")          return 0 ;;
+        *)           run_action "$target" ;;
+    esac
+}
+
 cmd_pick() { # cmd_pick [section]
     local only="${1:-}"
     [[ -n "${WAYLAND_DISPLAY:-}" ]] || return 1
@@ -124,7 +165,7 @@ usage() {
 
 main() {
     case "${1:-}" in
-        root)            cmd_pick "" ;;
+        root)            cmd_root ;;
         section)         cmd_pick "${2:-}" ;;
         exec)            cmd_exec "${2:-}" ;;
         *)               usage; return 2 ;;

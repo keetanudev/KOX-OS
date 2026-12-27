@@ -3,3 +3,5 @@ code
 docker
 podman
 distrobox
+helix
+neovim

@@ -2,3 +2,4 @@ noto-fonts
 noto-fonts-cjk
 ttf-jetbrains-mono-nerd
 ttf-nerd-fonts-symbols
+noto-fonts-emoji

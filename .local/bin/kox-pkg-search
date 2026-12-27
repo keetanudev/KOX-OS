@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# kox-pkg-search — full Arch repo search -> terminal install (M3, C20).
+#
+# Lists every official-repo package name (`pacman -Slq`; seam
+# KOX_PKG_SEARCH_CACHE reads a snapshot file instead, for fixtures)
+# in fuzzel; selection opens the visible terminal running
+# interactive `sudo pacman -S --needed <pkg>` via kox-run-visible.
+# Official repos only — no AUR search in this path (Q3 not approved).
+# Package name from the menu is validated against ^[a-z0-9@._+-]+$
+# before use; Esc/empty = no-op.
+set -u
+
+[[ -n "${WAYLAND_DISPLAY:-}" ]] || exit 1
+command -v fuzzel >/dev/null 2>&1 || exit 1
+
+SELF_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+list=""
+if [[ -n "${KOX_PKG_SEARCH_CACHE:-}" && -r "$KOX_PKG_SEARCH_CACHE" ]]; then
+    list="$(cat "$KOX_PKG_SEARCH_CACHE")"
+elif command -v pacman >/dev/null 2>&1; then
+    list="$(pacman -Slq 2>/dev/null)"
+fi
+[[ -n "$list" ]] || { printf 'kox-pkg-search: no package list available\n' >&2; exit 1; }
+
+choice="$(printf '%s\n' "$list" | fuzzel --dmenu \
+    --prompt="Arch packages: " --placeholder="Search Arch packages" 2>/dev/null)" || exit 0
+[[ "$choice" =~ ^[a-z0-9@._+-]+$ ]] || exit 0
+exec "$SELF_DIR/kox-run-visible" "Install $choice" sudo pacman -S --needed "$choice"

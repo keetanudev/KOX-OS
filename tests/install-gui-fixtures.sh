@@ -202,11 +202,12 @@ n_notify_after="$(grep -c 'notify-send:' "$KOX_STUB_LOG" || true)"
     || bad "update-gui notification-free"
 
 # ---- menu integration --------------------------------------------------------------
-queue 'Install › Media codecs'
+queue 'Search everything…' ''
 run_menu root >/dev/null 2>&1
-grep -Fq 'System › Update KOX' "$KOX_STUB_FUZZEL_IN" \
+grep -Fq 'Setup › Update KOX' "$KOX_STUB_FUZZEL_IN" \
     && grep -Fq 'Install › Fonts & icons' "$KOX_STUB_FUZZEL_IN" \
-    && ok "menu root: Install section + Update row present" || bad "menu root install rows"
+    && grep -Fq 'Apps' "$KOX_STUB_FUZZEL_IN" \
+    && ok "menu root tree + flat search: Install/Setup rows present" || bad "menu root install rows"
 queue ''
 run_menu exec system.update >/dev/null 2>&1
 grep -Eq 'foot:.*kox update' "$KOX_STUB_LOG" \

@@ -20,7 +20,7 @@ mkstub() { # mkstub <name> — logs "name:args" to stub log
     printf '#!/usr/bin/env bash\nprintf "%s:%%s\\n" "$*" >> "$KOX_STUB_LOG"\nexit 0\n' "$1" > "$STUB/$1"
     chmod +x "$STUB/$1"
 }
-for c in kox kox-caffeine kox-sudo kox-doctor-gui kox-learn-keybinds cachy-hyprctl systemctl notify-send kox-update-gui kox-install-set kox-scale-picker; do
+for c in kox kox-caffeine kox-sudo kox-doctor-gui kox-learn-keybinds cachy-hyprctl systemctl notify-send kox-update-gui kox-install-set kox-scale-picker cachy-launcher kox-about kox-pkg-search; do
     mkstub "$c"
 done
 cat > "$STUB/fuzzel" <<'EOF'
@@ -55,28 +55,25 @@ run_menu() { # run_menu <args...>
 
 printf 'kox-menu fixtures (sandbox)\n'
 
-# ---- root: all sections prefixed, exact-match dispatch ------------------
-printf 'System › Stay awake (toggle)\n' > "$KOX_STUB_FUZZEL_OUT"
+# ---- root tree (M3): section entries only; drill-down; flat search ---------
+printf 'Style\n' > "$KOX_STUB_FUZZEL_OUT"
 run_menu root >/dev/null 2>&1
-grep -Fq 'Appearance › Theme' "$KOX_STUB_FUZZEL_IN" \
-    && grep -Fq 'System › Stay awake (toggle)' "$KOX_STUB_FUZZEL_IN" \
-    && grep -Fq 'Learn › Keybinds (Enter runs)' "$KOX_STUB_FUZZEL_IN" \
-    && ok "root: all sections concatenated with prefixes" \
-    || bad "root: section prefixes ($(head -3 "$KOX_STUB_FUZZEL_IN" 2>/dev/null | tr '\n' ';'))"
-grep -Fq 'kox-caffeine:toggle' "$KOX_STUB_LOG" \
-    && ok "root: exact line -> system.caffeine-toggle dispatched" \
-    || bad "root: caffeine dispatched"
-
-# ---- section: filtered -----------------------------------------------------
-printf 'Appearance › Theme\n' > "$KOX_STUB_FUZZEL_OUT"
-run_menu section appearance >/dev/null 2>&1
-if grep -Fq 'Appearance ›' "$KOX_STUB_FUZZEL_IN" && ! grep -Fq 'System ›' "$KOX_STUB_FUZZEL_IN"; then
-    ok "section appearance: only Appearance rows offered"
-else
-    bad "section appearance filter"
-fi
-grep -Fq 'kox:theme' "$KOX_STUB_LOG" \
-    && ok "section: appearance.theme -> kox theme" || bad "section: theme dispatched"
+grep -Fq 'Style › Theme' "$KOX_STUB_FUZZEL_IN" \
+    && ok "root drill-down: Style section rows offered" \
+    || bad "root drill-down ($(head -2 "$KOX_STUB_FUZZEL_IN" 2>/dev/null | tr '\n' ';'))"
+printf 'Search everything…\n' > "$KOX_STUB_FUZZEL_OUT"
+run_menu root >/dev/null 2>&1
+grep -Fq 'Style › Theme' "$KOX_STUB_FUZZEL_IN" \
+    && grep -Fq 'Install › Media codecs' "$KOX_STUB_FUZZEL_IN" \
+    && grep -Fq 'Setup › Stay awake (toggle)' "$KOX_STUB_FUZZEL_IN" \
+    && ok "flat search: all leaf rows across sections" \
+    || bad "flat search rows"
+printf 'Apps\n' > "$KOX_STUB_FUZZEL_OUT"
+: > "$KOX_STUB_LOG"
+run_menu root >/dev/null 2>&1
+grep -Fq 'cachy-launcher:' "$KOX_STUB_LOG" \
+    && ok "root Apps -> cachy-launcher (existing launcher command)" \
+    || bad "root Apps dispatch"
 
 # ---- exec: valid + invalid ids ----------------------------------------------
 run_menu exec learn.keybinds >/dev/null 2>&1 \
@@ -97,7 +94,7 @@ newlines="$(tail -n +"$((before + 1))" "$KOX_STUB_LOG")"
     || bad "security: unmatched line no-op (got: $newlines)"
 printf 'Evil $(touch %s/pwned)|system.lock\n' "$WORK" >> "$WORK/menu.d/system.txt"
 printf 'System › Evil $(touch %s/pwned)\n' "$WORK" > "$KOX_STUB_FUZZEL_OUT"
-run_menu root >/dev/null 2>&1
+run_menu section system >/dev/null 2>&1
 [[ ! -e "$WORK/pwned" ]] && grep -Fq 'kox:lock' "$KOX_STUB_LOG" \
     && ok "security: metachar label executes only its table action, nothing expanded" \
     || bad "security: metachar label (pwned=$([[ -e "$WORK/pwned" ]] && echo yes))"
@@ -222,21 +219,19 @@ FH="$WORK/home"
 mkdir -p "$FH/.local/share/kox"
 cp -a "$ROOT/.local/share/kox/menu.d" "$FH/.local/share/kox/"
 cp -a "$ROOT/.local/share/kox/package-sets" "$FH/.local/share/kox/"
-expected_rows=0
-for f in "$FH/.local/share/kox/menu.d/"*.txt; do
-    expected_rows=$(( expected_rows + $(grep -cvE '^[[:space:]]*(#|$)' "$f") ))
-done
+expected_rows=9   # ROOT_ENTRIES size (M3 unified tree)
 : > "$KOX_STUB_QUEUE"
+printf 'Apps\n' > "$KOX_STUB_FUZZEL_OUT"
 env -u KOX_MENU_DATA_DIR HOME="$FH" PATH="$STUB:$ROOT/.local/bin:$PATH" \
     WAYLAND_DISPLAY=wayland-fake "$ROOT/.local/bin/kox-menu" root >/dev/null 2>&1
 got_rows="$(grep -c . "$KOX_STUB_FUZZEL_IN" 2>/dev/null || echo 0)"
 [[ "$got_rows" -eq "$expected_rows" && "$got_rows" -gt 0 ]] \
-    && ok "default-path: unset env feeds fuzzel $got_rows rows (expected $expected_rows)" \
+    && ok "default-path: unset env feeds fuzzel $got_rows root rows (expected $expected_rows)" \
     || bad "default-path row count (got $got_rows want $expected_rows)"
 
 # (c) Every section non-empty on BOTH paths.
 sec_ok=1
-for s in appearance system learn install; do
+for s in style setup system learn install; do
     : > "$KOX_STUB_QUEUE"; : > "$KOX_STUB_FUZZEL_IN"
     run_menu section "$s" >/dev/null 2>&1
     grep -q . "$KOX_STUB_FUZZEL_IN" || sec_ok=0
@@ -246,7 +241,7 @@ for s in appearance system learn install; do
     grep -q . "$KOX_STUB_FUZZEL_IN" || sec_ok=0
 done
 [[ $sec_ok -eq 1 ]] \
-    && ok "sections: appearance/system/learn/install non-empty on both paths" \
+    && ok "sections: style/setup/system/learn/install non-empty on both paths" \
     || bad "sections non-empty both paths"
 
 # (d) Deploy parity + readability (where a deployed copy exists it must
@@ -302,6 +297,9 @@ for id in $audit_ids; do
         appearance.scale)
             [[ "$dispatched" == *"kox-scale-picker:"* ]] \
                 || audit_fail="$audit_fail $id(scale-not-picker:$dispatched)" ;;
+        install.search)
+            [[ "$dispatched" == *"kox-pkg-search:"* ]] \
+                || audit_fail="$audit_fail $id(no-search:$dispatched)" ;;
         install.*)
             [[ "$dispatched" == *"kox-install-set:preview"* ]] \
                 || audit_fail="$audit_fail $id(no-preview:$dispatched)" ;;

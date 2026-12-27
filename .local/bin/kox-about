@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+# kox-about — read-only About list (v2.1 M3): version/branch/HEAD from
+# the KOX repo, RAM used (MemTotal-MemAvailable), uptime, init.
+# Display-only fuzzel list; selecting a line shows it via mako.
+set -u
+
+[[ -n "${WAYLAND_DISPLAY:-}" ]] || exit 1
+command -v fuzzel >/dev/null 2>&1 || exit 1
+
+repo="${KOX_ABOUT_REPO:-$HOME/KOX-OS}"
+head="unknown"; branch="unknown"
+if [[ -d "$repo/.git" ]] && command -v git >/dev/null 2>&1; then
+    head="$(git -C "$repo" rev-parse --short HEAD 2>/dev/null || echo unknown)"
+    branch="$(git -C "$repo" branch --show-current 2>/dev/null || echo detached)"
+fi
+read -r total avail < <(awk '/MemTotal|MemAvailable/{printf "%s ", $2}' /proc/meminfo 2>/dev/null)
+used_kb=$(( ${total:-0} - ${avail:-0} ))
+lines=(
+    "KOX v2.1 (arch-port)"
+    "Branch: $branch"
+    "HEAD: $head"
+    "RAM used: $(( used_kb / 1024 )) MiB"
+    "Uptime: $(uptime -p 2>/dev/null || uptime)"
+    "Init: $(ps -p 1 -o comm= 2>/dev/null || echo unknown)"
+)
+choice="$(printf '%s\n' "${lines[@]}" | fuzzel --dmenu \
+    --prompt="About: " --placeholder="KOX About" 2>/dev/null)" || exit 0
+[[ -n "$choice" ]] || exit 0
+command -v notify-send >/dev/null 2>&1 && notify-send "KOX About" "$choice" >/dev/null 2>&1 || true
+exit 0

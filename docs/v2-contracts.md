@@ -438,6 +438,20 @@ sweeps `on`-without-holder back to `off` before printing, and the
 holder itself exits when its Wayland socket vanishes (C18's
 no-orphan rule), which the next `status` then sweeps.
 
+## C20. Terminal-visible privileged operations (v2.2-M amendment to C11)
+
+contract:terminal-visible-ops — initiation of any action never
+requires typing a shell command (C11 stands). Privileged
+long-running operations (package install, system update, repo-search
+install) execute inside a visible terminal window spawned by
+`kox-run-visible`; that terminal is itself the confirm surface:
+sudo/pacman prompt interactively (no `--noconfirm`, no askpass
+detour on this path), output is live, and the window stays open
+after completion. Background+notification progress for these paths
+is retired (M2). `kox-confirm` (C16) is retained only for
+logout/reboot/poweroff. Amendments to C11 are limited to this
+surface; all other C11 reachability (keybind/menu/widget) stands.
+
 contract:caffeine-state — `kox-caffeine` is the sole writer of the
 caffeine state file (`$XDG_RUNTIME_DIR/kox/caffeine.state`:
 `off|on` + since-epoch; ownership O-8); waybar's `custom/caffeine`

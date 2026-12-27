@@ -1,0 +1,6 @@
+# kox-menu data (owner: kox-menu, O-13). Format: label|action-id.
+Stay awake (toggle)|system.caffeine-toggle
+Passwordless sudo|system.sudo-picker
+Lock sudo now|system.sudo-relock
+Doctor (health check)|system.doctor
+Update KOX|system.update
