@@ -9,3 +9,4 @@ Lock|system.lock
 Log out|system.logout
 Reboot|system.reboot
 Power off|system.poweroff
+Update KOX|system.update

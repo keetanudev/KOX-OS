@@ -18,7 +18,7 @@
 set -u
 
 DATA_DIR="${KOX_MENU_DATA_DIR:-$HOME/.local/share/kox/menu.d}"
-SECTION_ORDER=(appearance system learn)
+SECTION_ORDER=(appearance system install learn)
 
 # --- action table: id -> argv words (repo-owned; the ONLY executables) ---
 declare -A ACTIONS=(
@@ -32,6 +32,11 @@ declare -A ACTIONS=(
     [system.sudo-relock]='kox-sudo disarm'
     [system.doctor]='kox-doctor-gui'
     [system.lock]='kox lock'
+    [system.update]='kox-update-gui'
+    [install.media]='kox-install-set preview media'
+    [install.dev]='kox-install-set preview dev'
+    [install.fonts]='kox-install-set preview fonts'
+    [install.utils]='kox-install-set preview utils'
     [system.logout]='__confirm_logout__'
     [system.reboot]='__confirm_reboot__'
     [system.poweroff]='__confirm_poweroff__'

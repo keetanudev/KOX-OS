@@ -1,0 +1,4 @@
+timeshift
+snapper
+htop
+ncdu

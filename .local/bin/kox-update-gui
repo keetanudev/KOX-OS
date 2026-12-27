@@ -1,0 +1,90 @@
+#!/usr/bin/env bash
+# kox-update-gui — GUI wrapper around `kox update` (v2.1 Phase 5, D7).
+#
+# Runs the existing update path in the background, captures output to
+# $XDG_RUNTIME_DIR/kox/update-<epoch>.log, sends an ongoing mako
+# notification, then a completion notification whose actions (View
+# summary / View log / Dismiss) are presented via
+# `makoctl menu fuzzel --dmenu`. No update logic is reimplemented;
+# exit codes and output format are kox update's own.
+#
+# "View summary" parses the captured log for the update's section
+# markers (Updating System Packages / Updating K.OX Dotfiles /
+# Applying the updated dotfiles / warnings). The v2 what-changed
+# summary module (P4-1) is still parked, so when no markers exist the
+# summary degrades honestly to the log's last meaningful lines.
+# Seams (fixtures): KOX_RUNTIME_DIR, KOX_NOTIFY_HELPER, KOX_BIN (the
+# kox binary to wrap; default sibling `kox`).
+set -u
+
+SELF_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+RUNTIME_DIR="${KOX_RUNTIME_DIR:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/kox}"
+NOTIFY_HELPER="${KOX_NOTIFY_HELPER:-$SELF_DIR/kox-notify-actions}"
+KOX_BIN="${KOX_BIN:-$SELF_DIR/kox}"
+mkdir -p -- "$RUNTIME_DIR" 2>/dev/null || true
+
+notify_plain() {
+    command -v notify-send >/dev/null 2>&1 || return 0
+    notify-send -t 0 -p "$1" "$2" 2>/dev/null || true
+}
+
+present_actions() { # present_actions <title> <body> <logfile> <summary-file>
+    local title="$1" body="$2" logfile="$3" summary="$4"
+    local result="$RUNTIME_DIR/.notify-result.$$"
+    rm -f "$result"
+    "$NOTIFY_HELPER" "$title" "$body" \
+        'summary=View summary' 'view=View log' 'dismiss=Dismiss' \
+        > "$result" 2>/dev/null &
+    local helper_pid=$!
+    sleep 0.3
+    if command -v makoctl >/dev/null 2>&1; then
+        makoctl menu fuzzel --dmenu >/dev/null 2>&1 || true
+    fi
+    local i=0
+    while (( i < 50 )) && ! kill -0 "$helper_pid" 2>/dev/null; do sleep 0.1; i=$((i + 1)); done
+    [[ -r "$result" ]] || { kill "$helper_pid" 2>/dev/null; rm -f "$result"; return 0; }
+    local key=""
+    key="$(cat "$result" 2>/dev/null)"
+    rm -f "$result"
+    case "$key" in
+        summary) "$SELF_DIR/kox-view-log" "$summary" >/dev/null 2>&1 || true ;;
+        view)    "$SELF_DIR/kox-view-log" "$logfile" >/dev/null 2>&1 || true ;;
+        *)       : ;;
+    esac
+    return 0
+}
+
+make_summary() { # make_summary <logfile> <summary-out>
+    local logfile="$1" out="$2"
+    # Strip ANSI escapes the kox CLI emits, keep meaningful lines.
+    sed -e 's/\x1b\[[0-9;]*m//g' "$logfile" 2>/dev/null \
+        | grep -E 'Updating (System|K\.OX)|Applying the updated|warning:|animations|kox:|✓|failed|complete|error' \
+        > "$out" 2>/dev/null || true
+    if [[ ! -s "$out" ]]; then
+        sed -e 's/\x1b\[[0-9;]*m//g' "$logfile" 2>/dev/null \
+            | grep -vE '^[[:space:]]*$' | tail -n 30 > "$out" || true
+    fi
+    [[ -s "$out" ]] || printf '(no summary lines in update log)\n' > "$out"
+}
+
+main() {
+    [[ -n "${WAYLAND_DISPLAY:-}" ]] || return 1
+    local epoch logfile summary ongoing_id rc=0
+    epoch="$(date +%s)"
+    logfile="$RUNTIME_DIR/update-$epoch.log"
+    summary="$RUNTIME_DIR/update-$epoch.summary.txt"
+    ongoing_id="$(notify_plain "Updating KOX…" "Running kox update in the background")"
+    "$KOX_BIN" update > "$logfile" 2>&1 || rc=$?
+    if [[ -n "$ongoing_id" ]] && command -v makoctl >/dev/null 2>&1; then
+        makoctl dismiss -n "$ongoing_id" >/dev/null 2>&1 || true
+    fi
+    make_summary "$logfile" "$summary"
+    if (( rc == 0 )); then
+        present_actions "Update complete" "KOX updated. Log: $logfile" "$logfile" "$summary"
+    else
+        present_actions "Update failed" "kox update exited $rc. Log: $logfile" "$logfile" "$summary"
+    fi
+    return 0
+}
+
+main "$@"

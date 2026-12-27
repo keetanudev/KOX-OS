@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# kox-view-log <logfile> — searchable fuzzel list of log lines (D7).
+#
+# Renders the log (capped at the last 2000 lines, noted when capped)
+# in fuzzel dmenu; selecting a line shows its full text via mako.
+# No editor, no terminal. Missing/unreadable file: stderr + exit 1.
+set -u
+
+log="${1:-}"
+if [[ -z "$log" || ! -r "$log" ]]; then
+    printf 'kox-view-log: cannot read log file: %s\n' "${log:-<none given>}" >&2
+    exit 1
+fi
+[[ -n "${WAYLAND_DISPLAY:-}" ]] || exit 1
+command -v fuzzel >/dev/null 2>&1 || exit 1
+
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+total="$(wc -l < "$log" 2>/dev/null || echo 0)"
+if (( total > 2000 )); then
+    printf '(showing last 2000 of %s lines)\n' "$total" > "$WORK/list.txt"
+    tail -n 2000 "$log" >> "$WORK/list.txt"
+else
+    cat "$log" > "$WORK/list.txt"
+fi
+
+choice="$(fuzzel --dmenu --prompt-only="Log: " --placeholder="$log" \
+    < "$WORK/list.txt" 2>/dev/null)" || exit 0
+[[ -n "$choice" ]] || exit 0
+command -v notify-send >/dev/null 2>&1 && notify-send "KOX log" "$choice" >/dev/null 2>&1 || true
+exit 0

@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""kox-notify-actions — notification with activatable actions (D7).
+
+Usage: kox-notify-actions <title> <body> <key=Label> [<key=Label> ...]
+
+Sends a mako notification carrying actions (libnotify/GI), then stays
+alive in a GLib main loop. When an action is activated — via the
+notification's buttons or via `makoctl menu fuzzel --dmenu`, which
+invokes the action over D-Bus to this process — it prints the action
+KEY on stdout and exits. Callers run this detached, present
+`makoctl menu`, then read the key to dispatch (view log / retry / …).
+Exits silently after KOX_NOTIFY_TIMEOUT_SEC (default 600) with no
+output. This is the mechanism behind D7's makoctl-menu actions;
+plain `notify-send -A` cannot be used because it blocks the sender
+in --wait instead of cooperating with makoctl menu.
+"""
+import os
+import sys
+
+import gi
+
+gi.require_version("Notify", "0.7")
+from gi.repository import GLib, Notify  # noqa: E402
+
+
+def main() -> int:
+    if len(sys.argv) < 4:
+        print("usage: kox-notify-actions <title> <body> <key=Label>...", file=sys.stderr)
+        return 2
+    title, body = sys.argv[1], sys.argv[2]
+    Notify.init("kox")
+    note = Notify.Notification.new(title, body, None)
+
+    def done(key):
+        print(key, flush=True)
+        GLib.MainLoop.quit(LOOP)
+
+    def done_timeout():
+        GLib.MainLoop.quit(LOOP)
+        return False
+
+    for spec in sys.argv[3:]:
+        if "=" not in spec:
+            continue
+        key, label = spec.split("=", 1)
+
+        def cb(_n, _action, k=key):
+            done(k)
+
+        note.add_action(key, label, cb, None)
+    note.show()
+    timeout = int(os.environ.get("KOX_NOTIFY_TIMEOUT_SEC", "600"))
+    GLib.timeout_add_seconds(timeout, done_timeout)
+    global LOOP
+    LOOP = GLib.MainLoop()
+    LOOP.run()
+    return 0
+
+
+LOOP = None
+if __name__ == "__main__":
+    sys.exit(main())

@@ -364,6 +364,15 @@ execution runs only the `bindings.lua` literal for the matched row
 (JSON args are opaque dispatcher ids on this Hyprland build, so
 dispatcher/function binds are view-only — ground truth §16.2).
 
+**D7 progress note (v2.1 Phase 5):** satisfied — install/update run
+detached with per-operation logs under `$XDG_RUNTIME_DIR/kox/`,
+ongoing/completion mako notifications (explicit expire-time), and
+completion actions presented via `makoctl menu fuzzel --dmenu`
+(actions attached by `kox-notify-actions`, which stays alive for the
+D-Bus activation). Note on numbering: the Phase 5 prompt calls this
+"C17"; in this file C17 is the bar-no-polling contract — the progress
+behaviour is D7's, recorded here to avoid a silent renumber.
+
 contract:menu-no-eval — `kox-menu` matches fuzzel's stdout line
 **exactly, whole-line** against an internal table built solely from
 repo-owned data (section definitions, bind registry, curated sets).
