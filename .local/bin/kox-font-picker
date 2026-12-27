@@ -1,0 +1,59 @@
+#!/usr/bin/env bash
+# kox-font-picker — GUI font family selector (Appearance).
+#
+# Lists installed font families (fc-list, deduped); selecting one sets
+# the family in foot.ini and fuzzel.ini (sizes preserved — kox-scale
+# still owns fuzzel's size), records the choice in
+# ~/.config/kox/pickers/font, and notifies. Foot picks it up on next
+# launch; fuzzel on next menu. Esc/empty = no-op. No terminal typing.
+#
+# Seams: KOX_FONT_STATE (state file), FOOT_CONFIG/FUZZEL_CONFIG paths
+# honour XDG/HOME as usual (fixtures set HOME).
+set -u
+
+[[ -n "${WAYLAND_DISPLAY:-}" ]] || exit 1
+command -v fuzzel >/dev/null 2>&1 || exit 1
+command -v fc-list >/dev/null 2>&1 || { printf 'kox-font-picker: fc-list unavailable\n' >&2; exit 1; }
+
+FOOT_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/foot/foot.ini"
+FUZZEL_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/fuzzel/fuzzel.ini"
+STATE_FILE="${KOX_FONT_STATE:-$HOME/.config/kox/pickers/font}"
+mkdir -p -- "$(dirname -- "$STATE_FILE")" 2>/dev/null || true
+
+current=""
+[[ -r "$STATE_FILE" ]] && current="$(cat "$STATE_FILE" 2>/dev/null)"
+if [[ -z "$current" && -r "$FOOT_CONF" ]]; then
+    current="$(grep -m1 '^font=' "$FOOT_CONF" 2>/dev/null | cut -d= -f2 | sed 's/:size=.*//')"
+fi
+
+families="$(fc-list : family 2>/dev/null | tr ',' '\n' | sed 's/^ *//; s/ *$//' | sort -u)"
+[[ -n "$families" ]] || exit 1
+if [[ -n "$current" ]]; then
+    families="$(printf '%s\n' "$families" | sed "s/^${current}$/${current} (current)/")"
+fi
+
+choice="$(printf '%s\n' "$families" | fuzzel --dmenu \
+    --prompt="Font: " --placeholder="Installed font families" 2>/dev/null)" || exit 0
+[[ -n "$choice" ]] || exit 0
+choice="${choice% (current)}"
+font_re='^[A-Za-z0-9 .+_-]+$'
+[[ "$choice" =~ $font_re ]] || exit 0
+
+set_family() { # set_family <file> — replace family in font= line, keep :size=
+    local file="$1"
+    [[ -f "$file" ]] || return 0
+    local tmp
+    tmp="$(mktemp "${file}.tmp.XXXXXX")" || return 1
+    if sed -E "s/^(font[[:space:]]*=[[:space:]]*)[^:]+(:size=[0-9]+)/\1${choice}\2/" \
+        "$file" > "$tmp" && cmp -s "$tmp" "$file"; then
+        rm -f -- "$tmp"; return 0
+    fi
+    chmod --reference="$file" "$tmp" 2>/dev/null || true
+    mv -f -- "$tmp" "$file"
+}
+set_family "$FOOT_CONF"
+set_family "$FUZZEL_CONF"
+printf '%s\n' "$choice" > "$STATE_FILE"
+command -v notify-send >/dev/null 2>&1 \
+    && notify-send "KOX Font" "Font set to $choice (foot: next launch)" >/dev/null 2>&1 || true
+exit 0

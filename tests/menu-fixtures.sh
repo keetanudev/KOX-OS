@@ -20,7 +20,7 @@ mkstub() { # mkstub <name> — logs "name:args" to stub log
     printf '#!/usr/bin/env bash\nprintf "%s:%%s\\n" "$*" >> "$KOX_STUB_LOG"\nexit 0\n' "$1" > "$STUB/$1"
     chmod +x "$STUB/$1"
 }
-for c in kox kox-caffeine kox-sudo kox-doctor-gui kox-learn-keybinds cachy-hyprctl systemctl notify-send kox-update-gui kox-install-set kox-scale-picker cachy-launcher kox-about kox-pkg-search kox-aur-search; do
+for c in kox kox-caffeine kox-sudo kox-doctor-gui kox-learn-keybinds cachy-hyprctl systemctl notify-send kox-update-gui kox-install-set kox-scale-picker cachy-launcher kox-about kox-pkg-search kox-aur-search kox-font-picker; do
     mkstub "$c"
 done
 cat > "$STUB/fuzzel" <<'EOF'
@@ -355,6 +355,24 @@ env PATH="$WORK/hostile:$PATH" kox-update-gui >/dev/null 2>&1
     && ok "C21 control: direct hostile invocation DOES dispatch (detector works)" \
     || bad "C21 control: hostile marker missing"
 rm -f "$WORK/REAL_DISPATCH"
+
+# ---- Font picker (real script, fixture HOME) -----------------------------------
+mkdir -p "$WORK/fonthome/.config/foot" "$WORK/fonthome/.config/fuzzel" "$WORK/fonthome/.config/kox/pickers"
+printf '[main]\nfont=JetBrainsMono Nerd Font:size=9\n' > "$WORK/fonthome/.config/foot/foot.ini"
+printf '[main]\nfont=JetBrainsMono Nerd Font:size=10\n' > "$WORK/fonthome/.config/fuzzel/fuzzel.ini"
+cat > "$STUB/fc-list" <<'EOF'
+#!/usr/bin/env bash
+printf '%s\n' 'DejaVu Sans' 'JetBrainsMono Nerd Font' 'Noto Sans'
+EOF
+chmod +x "$STUB/fc-list"
+printf 'DejaVu Sans\n' > "$KOX_STUB_FUZZEL_OUT"
+env HOME="$WORK/fonthome" PATH="$STUB:$ROOT/.local/bin:$PATH" WAYLAND_DISPLAY=wayland-fake \
+    "$ROOT/.local/bin/kox-font-picker" >/dev/null 2>&1
+grep -Fq 'font=DejaVu Sans:size=9' "$WORK/fonthome/.config/foot/foot.ini" \
+    && grep -Fq 'font=DejaVu Sans:size=10' "$WORK/fonthome/.config/fuzzel/fuzzel.ini" \
+    && [[ "$(cat "$WORK/fonthome/.config/kox/pickers/font")" == "DejaVu Sans" ]] \
+    && ok "font-picker: family written to foot+fuzzel (sizes preserved), state recorded" \
+    || bad "font-picker apply"
 
 printf '\nkox-menu fixtures: %s passed, %s failed\n' "$PASS" "$FAIL"
 (( FAIL == 0 ))

@@ -5,3 +5,4 @@
 󰛰   Bar style|appearance.bar
 󰍸   Cursor|appearance.cursor
 󰓁   Scale|appearance.scale
+󰌜   Font|appearance.font

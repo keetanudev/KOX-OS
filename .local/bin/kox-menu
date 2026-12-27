@@ -39,6 +39,7 @@ declare -A ACTIONS=(
     [appearance.bar]='kox bar'
     [appearance.cursor]='kox cursor'
     [appearance.scale]='kox-scale-picker'
+    [appearance.font]='kox-font-picker'
     [system.caffeine-toggle]='kox-caffeine toggle'
     [system.sudo-picker]='kox-sudo picker'
     [system.sudo-relock]='kox-sudo disarm'

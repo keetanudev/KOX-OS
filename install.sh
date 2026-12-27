@@ -1155,11 +1155,23 @@ install_ndot_font() {
     local url="https://raw.githubusercontent.com/xeji01/nothingfont/9d8b51d2e89fcf4d71f4d31e346a2b0ee4350716/fonts/Ndot57-Regular.otf"
     local sha256="8f99a991d2cab1010eaf79520a7ba9bb17d287b4757ba99ae9ff99c4db44367c"
 
-    # -s, not just -f: a zero-byte leftover from an interrupted download
-    # must heal on the next run instead of being treated as installed.
+    # Existing file must VERIFY (checksum, or family via fc-query when
+    # sha256sum is absent), not merely exist: a corrupt-but-nonempty
+    # leftover previously counted as "installed" forever.
     if [[ -s "$font_file" ]]; then
-        info "Ndot 57 font already installed: $font_file"
-        return 0
+        local ok_existing=0
+        if command -v sha256sum >/dev/null 2>&1; then
+            [[ "$(sha256sum -- "$font_file" 2>/dev/null | awk '{ print $1 }')" == "$sha256" ]] && ok_existing=1
+        elif command -v fc-query >/dev/null 2>&1; then
+            fc-query -f '%{family}\n' "$font_file" 2>/dev/null | grep -qi 'Ndot 57' && ok_existing=1
+        else
+            ok_existing=1  # cannot verify; treat presence as installed
+        fi
+        if (( ok_existing )); then
+            info "Ndot 57 font already installed: $font_file"
+            return 0
+        fi
+        warn "Existing Ndot 57 file failed verification; reinstalling."
     fi
 
     if ! mkdir -p -- "$font_dir"; then
@@ -1175,18 +1187,25 @@ install_ndot_font() {
         return 0
     fi
 
-    local downloaded=0
-    if command -v curl >/dev/null 2>&1; then
-        if curl -fsSL --retry 3 --connect-timeout 15 -o "$tmp" "$url"; then
-            downloaded=1
+    # Pinned-commit URL first, then the same path on main: a transient
+    # raw-CDN 404 at the pinned URL previously failed the install soft
+    # forever. Integrity is unchanged either way — the SHA-256 check
+    # below gates both URLs.
+    local downloaded=0 url_try
+    for url_try in "$url" "https://raw.githubusercontent.com/xeji01/nothingfont/main/fonts/Ndot57-Regular.otf"; do
+        if command -v curl >/dev/null 2>&1; then
+            if curl -fsSL --retry 3 --connect-timeout 15 -o "$tmp" "$url_try"; then
+                downloaded=1; break
+            fi
+        elif command -v wget >/dev/null 2>&1; then
+            if wget -q -O "$tmp" "$url_try"; then
+                downloaded=1; break
+            fi
+        else
+            warn "Neither curl nor wget found; cannot download the Ndot 57 font."
+            break
         fi
-    elif command -v wget >/dev/null 2>&1; then
-        if wget -q -O "$tmp" "$url"; then
-            downloaded=1
-        fi
-    else
-        warn "Neither curl nor wget found; cannot download the Ndot 57 font."
-    fi
+    done
 
     if ((downloaded == 0)) || [[ ! -s "$tmp" ]]; then
         warn "Could not download the Ndot 57 font from $url; the lockscreen will fall back to a default font."
