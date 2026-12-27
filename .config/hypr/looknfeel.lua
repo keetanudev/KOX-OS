@@ -72,8 +72,10 @@ end
 -- Fuzzel has NO layer animation: the KOX menu drills root -> section by
 -- spawning a fresh fuzzel per level, and a fade-out/fade-in pair reads
 -- as a broken blink between levels. Instant swaps feel continuous.
+-- Fuzzel's layer-surface namespace is "launcher" (not "fuzzel"); matching
+-- the wrong name silently fell through to the generic `layers` fade.
 -- Mako slides in from the right and exits the same way.
-hl.layer_rule({ match = { namespace = "fuzzel" }, no_anim = true })
+hl.layer_rule({ match = { namespace = "launcher" }, no_anim = true })
 hl.layer_rule({ match = { namespace = "notifications" }, animation = "slide right" })
 hl.animation({
     leaf = "layers",

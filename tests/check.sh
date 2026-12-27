@@ -278,6 +278,15 @@ phase1_checks() {
     else
         p1_fail "looknfeel.lua speed drift:$bad (allowed: $allowed_deci)"
     fi
+    # Fuzzel's layer-surface namespace is "launcher" (verified live via
+    # hyprctl layers). A rule matching "fuzzel" never fires and falls back
+    # to the generic layers fade.
+    if grep -Fq 'namespace = "launcher"' "$lf" \
+        && grep -Fq 'no_anim = true' "$lf"; then
+        p1_pass "looknfeel.lua fuzzel layer rule matches launcher + no_anim"
+    else
+        p1_fail "looknfeel.lua fuzzel layer rule must use namespace launcher + no_anim=true"
+    fi
     if grep -Fq "KOX_ANIM_SPEED=\"$(deci_of "$base")\"" "$REPO_ROOT/.local/bin/kox" \
         && grep -Fq "KOX_LAYER_SPEED=\"$(deci_of "$fast")\"" "$REPO_ROOT/.local/bin/kox"; then
         p1_pass "kox verify_animations constants match token deciseconds"
