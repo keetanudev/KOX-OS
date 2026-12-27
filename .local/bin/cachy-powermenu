@@ -13,8 +13,8 @@ CHOICE="$(printf '%s\n' \
   '󰑐   Reboot' \
   '󰐥   Power off' \
   '󰗼   Log out' |
-  fuzzel --config "$MENU_CFG" --dmenu \
-        --mesg "Power & session" --prompt '  ' 2>&1 || true)"
+  fuzzel --config "$MENU_CFG" --dmenu --hide-prompt --minimal-lines \
+        --mesg "Power & session" 2>&1 || true)"
 
 # Strip the leading glyph (and surrounding spaces) to recover the action label.
 ACTION="${CHOICE#*   }"
