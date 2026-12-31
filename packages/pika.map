@@ -1,0 +1,107 @@
+# =============================================================================
+#  KOX Arch -> PikaOS (Debian Sid) package map  (Phase 4)
+#
+#  One row per Arch package installed by install.sh (PACKAGES_COMMON,
+#  PACKAGES_OPENRC, PACKAGES_AUR_GTK, plus the literal plymouth), followed by
+#  mission-seeded rows for names the Arch installer does not currently install
+#  (marked in their notes; they never gate completeness).
+#
+#  Format:  arch_name|deb_name|tier|note     (no '|' inside notes)
+#    deb_name  Debian/Pika binary package name(s), space-separated when the
+#              Arch package is split on Debian (every name must be available
+#              for the row to be installed). "-" means: no Debian mapping.
+#    tier      core     session-critical: unavailable -> install FAILS loudly
+#              optional best-effort: unavailable/unmapped -> warn, continue,
+#                       and record the row for `kox doctor`
+#              skip     not attempted on Pika (see note)
+#    note      free text; "unmapped" rows warn at install time (never silent).
+#
+#  read by install_packages_pika() in install.sh. Quickshell is tier=skip here
+#  because install_quickshell_pika() owns its apt-vs-source decision tree.
+#  ttf-jetbrains-mono-nerd is also covered by install_pika_nerd_font().
+# =============================================================================
+# --- PACKAGES_COMMON (57): the systemd install set ---------------------------
+hyprland|hyprland|core|verify-on-target-pika-ships-hyprland
+hyprpaper|hyprpaper|core|verify-on-target
+hyprlock|hyprlock|core|verify-on-target
+hypridle|hypridle|core|verify-on-target
+xorg-xwayland|xorg-xwayland|core|same-name-debian-sid
+waybar|waybar|core|same
+foot|foot|core|same
+firefox|firefox|optional|same-debian-firefox-not-firefox-esr
+fuzzel|fuzzel|core|same
+mako|mako|core|same-notification-daemon
+quickshell|quickshell|skip|handled-by-quickshell-decision-tree-verify-on-target
+python|python3|core|same-interpreter
+python-gobject|python3-gi|core|same
+python-cairo|python3-cairo|core|same
+gtk3|libgtk-3-0 gir1.2-gtk-3.0|core|debian-split-runtime-plus-typelib
+gtk-layer-shell|libgtk-layer-shell0 gir1.2-gtklayershell-0.1|optional|debian-split-verify-gir-name-on-target
+dconf|dconf-service dconf-cli|core|debian-split-service-plus-cli
+pipewire|pipewire|core|same
+pipewire-pulse|pipewire-pulse|core|same
+pipewire-alsa|pipewire-alsa|core|same
+wireplumber|wireplumber|core|same
+libpulse|libpulse0|core|debian-runtime-name
+networkmanager|network-manager|core|debian-name
+wpa_supplicant|wpasupplicant|core|debian-name-no-underscore
+bluez|bluez|core|same
+bluez-utils|bluez|core|merged-into-bluez-on-debian
+blueman|blueman|core|same
+power-profiles-daemon|power-profiles-daemon|core|same
+upower|upower|core|same
+udiskie|udiskie|optional|same
+brightnessctl|brightnessctl|core|same
+dbus|dbus|core|same
+polkit|polkitd|core|debian-name-formerly-policykit-1
+polkit-gnome|polkit-gnome|core|same
+xdg-desktop-portal|xdg-desktop-portal|core|same
+xdg-desktop-portal-gtk|xdg-desktop-portal-gtk|core|same
+xdg-desktop-portal-hyprland|xdg-desktop-portal-hyprland|core|verify-on-target
+jq|jq|core|same
+ffmpeg|ffmpeg|core|same
+fastfetch|fastfetch|optional|same-verify-on-target
+grim|grim|core|same
+slurp|slurp|core|same
+hyprpicker|hyprpicker|optional|verify-on-target
+wl-clipboard|wl-clipboard|core|same
+cliphist|cliphist|optional|verify-on-target
+libnotify|libnotify-bin libnotify4|core|debian-split-notify-send-plus-lib
+xdg-utils|xdg-utils|core|same
+git|git|core|same
+playerctl|playerctl|core|same
+wf-recorder|wf-recorder|optional|same-verify-on-target
+nautilus|nautilus|core|same-gnome-files
+micro|micro|optional|same-editor
+btop|btop|optional|same
+adw-gtk-theme|adw-gtk-theme|optional|verify-on-target-debian-name-unconfirmed
+ttf-jetbrains-mono-nerd|fonts-jetbrains-mono|optional|nerd-font-also-fetched-by-install_pika_nerd_font
+ttf-nerd-fonts-symbols|-|optional|unmapped-nerd-symbols-covered-partly-by-jetbrainsmono-nerd-download
+noto-fonts|fonts-noto-core|optional|debian-split-noto-core
+# --- PACKAGES_OPENRC (8): Artix/OpenRC splits, never on systemd Pika --------
+pipewire-openrc|-|skip|openrc-only-skip-on-systemd
+wireplumber-openrc|-|skip|openrc-only-skip-on-systemd
+networkmanager-openrc|-|skip|openrc-only-skip-on-systemd
+bluez-openrc|-|skip|openrc-only-skip-on-systemd
+power-profiles-daemon-openrc|-|skip|openrc-only-skip-on-systemd
+dbus-openrc|-|skip|openrc-only-skip-on-systemd
+elogind|-|skip|openrc-logind-skip-on-systemd-debian-uses-systemd-logind
+elogind-openrc|-|skip|openrc-only-skip-on-systemd
+# --- PACKAGES_AUR_GTK (7): AUR helpers are skipped on Pika ------------------
+nordic-theme|-|skip|aur-theme-skip-on-pika-no-aur-helper
+orchis-theme-git|-|skip|aur-theme-skip-on-pika-no-aur-helper
+materia-gtk-theme|-|skip|aur-theme-skip-on-pika-no-aur-helper
+ant-dracula-gtk-theme|-|skip|aur-theme-skip-on-pika-no-aur-helper
+catppuccin-gtk-theme-mocha|-|skip|aur-theme-skip-on-pika-no-aur-helper
+everforest-gtk-theme-git|-|skip|aur-theme-skip-on-pika-no-aur-helper
+tokyonight-gtk-theme-git|-|skip|aur-theme-skip-on-pika-no-aur-helper
+# --- Literal install.sh installs ---------------------------------------------
+plymouth|-|skip|arch-only-boot-splash-skip-on-pika
+# --- Mission-seeded rows not in the current Arch arrays (extras) -------------
+base-devel|build-essential|skip|seed-mapping-only-used-as-quickshell-source-build-dep
+pavucontrol|pavucontrol|optional|seed-audio-gui-not-in-packages-common
+curl|curl|optional|seed-downloader-not-in-packages-common-used-by-installer
+wget|wget|optional|seed-downloader-not-in-packages-common-used-by-installer
+papirus-icon-theme|papirus-icon-theme|optional|seed-icon-theme-not-in-current-arch-installer
+noto-fonts-emoji|fonts-noto-color-emoji|optional|seed-emoji-font-also-in-fonts-package-set
+sddm|sddm|skip|verify-on-target-seed-only-current-kox-uses-tty1-autologin-do-not-auto-install

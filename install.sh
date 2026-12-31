@@ -3,15 +3,17 @@
 #  K.OX installer
 #
 #  Deploys the K.OX desktop on a fresh Artix Linux (OpenRC), Arch Linux
-#  (systemd) or CachyOS (systemd) installation.
+#  (systemd), CachyOS (systemd) or PikaOS (Debian Sid, systemd) installation.
+#  Pika uses apt-get (never pikman) with packages/pika.map; see Phase 4.
 #  Run it as your normal user from the root of the KOX-OS repository:
 #
 #      ./install.sh
 #
 #  The installer is idempotent: existing configuration is backed up, pacman
-#  uses --needed, and every appended shell block is guarded by a marker.
-#  The init system is detected automatically; KOX_INIT=openrc|systemd is a
-#  test override and must still match the detected distro family.
+#  uses --needed (apt-get install -y is naturally idempotent on Pika), and
+#  every appended shell block is guarded by a marker. The init system is
+#  detected automatically; KOX_INIT=openrc|systemd and KOX_DISTRO_OVERRIDE=
+#  pika|arch|artix are test overrides and must still agree with each other.
 # =============================================================================
 set -Eeuo pipefail
 
@@ -245,9 +247,13 @@ stop_sudo_keepalive() {
 
 check_internet() {
     local url
+    local -a urls=(https://artixlinux.org https://archlinux.org)
+    if [[ "${DISTRO_FAMILY:-}" == pika ]]; then
+        urls=(https://deb.debian.org https://www.debian.org)
+    fi
 
     if command -v curl >/dev/null 2>&1; then
-        for url in https://artixlinux.org https://archlinux.org; do
+        for url in "${urls[@]}"; do
             if curl -fsSL --max-time 10 -o /dev/null "$url" 2>/dev/null; then
                 return 0
             fi
@@ -255,7 +261,7 @@ check_internet() {
     fi
 
     if command -v wget >/dev/null 2>&1; then
-        for url in https://artixlinux.org https://archlinux.org; do
+        for url in "${urls[@]}"; do
             if wget -q --spider --timeout=10 "$url" 2>/dev/null; then
                 return 0
             fi
@@ -485,12 +491,39 @@ detect_platform() {
     fi
     [[ -n "$DISTRO_ID" ]] || die "Cannot identify the distribution (/etc/artix-release, /etc/os-release)."
 
-    # CachyOS sets ID=cachyos with ID_LIKE=arch; match both defensively.
-    case "${DISTRO_ID} ${DISTRO_LIKE}" in
-        *artix*) DISTRO_FAMILY=artix ;;
-        *arch*|*cachyos*) DISTRO_FAMILY=arch ;;
+    # Pika first (its ID is not yet fully verified on hardware, so match any
+    # pika token), then Artix, then Arch. CachyOS sets ID=cachyos with
+    # ID_LIKE=arch; match both defensively. Pika additionally falls back to a
+    # Debian-family base with pikman on PATH -- the same heuristic as
+    # lib/distro.sh, covering a Debian os-release whose ID_LIKE is empty.
+    # KOX_DISTRO_OVERRIDE (pika|arch|artix) bypasses this case for fixtures.
+    case "${KOX_DISTRO_OVERRIDE:-}" in
+        pika|arch|artix)
+            DISTRO_FAMILY="$KOX_DISTRO_OVERRIDE"
+            ;;
+        "")
+            case "${DISTRO_ID} ${DISTRO_LIKE}" in
+                *pika*|*Pika*|*PIKA*) DISTRO_FAMILY=pika ;;
+                *artix*) DISTRO_FAMILY=artix ;;
+                *arch*|*cachyos*) DISTRO_FAMILY=arch ;;
+                *)
+                    case " ${DISTRO_ID} ${DISTRO_LIKE} " in
+                        *" debian "*)
+                            if command -v pikman >/dev/null 2>&1; then
+                                DISTRO_FAMILY=pika
+                            else
+                                die "K.OX supports Artix (OpenRC), Arch/CachyOS (systemd) and PikaOS (systemd); detected: ${PRETTY_NAME:-unknown}. Plain Debian without pikman is not classified as Pika."
+                            fi
+                            ;;
+                        *)
+                            die "K.OX supports Artix (OpenRC), Arch/CachyOS (systemd) and PikaOS (systemd); detected: ${PRETTY_NAME:-unknown}."
+                            ;;
+                    esac
+                    ;;
+            esac
+            ;;
         *)
-            die "K.OX supports Artix Linux (OpenRC) and Arch Linux (systemd); detected: ${PRETTY_NAME:-unknown}."
+            die "KOX_DISTRO_OVERRIDE must be pika, arch or artix (got: $KOX_DISTRO_OVERRIDE)."
             ;;
     esac
 
@@ -536,6 +569,9 @@ detect_platform() {
     fi
     if [[ "$DISTRO_FAMILY" == artix && "$INIT_SYSTEM" != openrc ]]; then
         die "Artix Linux is supported with OpenRC only (KOX_INIT=$INIT_SYSTEM)."
+    fi
+    if [[ "$DISTRO_FAMILY" == pika && "$INIT_SYSTEM" != systemd ]]; then
+        die "PikaOS is supported with systemd only (KOX_INIT=$INIT_SYSTEM)."
     fi
 
     PACKAGES=("${PACKAGES_COMMON[@]}")
@@ -590,6 +626,12 @@ validate_repo_completeness() {
         die "Repository is incomplete: missing caffeine inhibitor source"
     [[ -d "$REPO_DIR/.local/share/kox/package-sets" ]] ||
         die "Repository is incomplete: missing package-sets"
+    # The Pika package map is required only on the Pika path, so Arch/Artix
+    # fixture templates (which stage a slim tree) keep validating unchanged.
+    if [[ "${DISTRO_FAMILY:-}" == pika ]]; then
+        [[ -r "$REPO_DIR/packages/pika.map" ]] ||
+            die "Repository is incomplete: missing $REPO_DIR/packages/pika.map (Pika package map)"
+    fi
     [[ -r "$REPO_DIR/.config/fuzzel/fuzzel.ini" ]] ||
         die "Repository is incomplete: missing fuzzel.ini"
     [[ -r "$REPO_DIR/.config/fuzzel/powermenu.ini" ]] ||
@@ -638,7 +680,19 @@ preflight() {
     ok "Running as non-root user: $TARGET_USER"
 
     command -v sudo >/dev/null 2>&1 || die "sudo is required but was not found."
-    command -v pacman >/dev/null 2>&1 || die "pacman is required but was not found."
+    # Distro-aware package-manager preflight: Pika installs with apt-get (not
+    # pikman, which has no deterministic non-interactive install contract);
+    # Artix/Arch require pacman exactly as before.
+    if [[ "$DISTRO_FAMILY" == pika ]]; then
+        command -v apt-get >/dev/null 2>&1 ||
+            die "apt-get is required on PikaOS but was not found."
+        command -v apt-cache >/dev/null 2>&1 ||
+            warn "apt-cache not found; Pika package availability will be assumed and apt-get errors will surface at install time."
+        command -v pikman >/dev/null 2>&1 ||
+            info "pikman is not on PATH; apt-get will be used for both updates and installs."
+    else
+        command -v pacman >/dev/null 2>&1 || die "pacman is required but was not found."
+    fi
 
     [[ -n "$INIT_SYSTEM" ]] || die "Platform detection did not run."
     ok "$PLATFORM_LABEL detected"
@@ -685,7 +739,316 @@ ask_user_name() {
     ok "Welcome, $KOX_USER_NAME."
 }
 
+# -----------------------------------------------------------------------------
+# PikaOS (Debian Sid) package installation
+#
+# Pika installs with apt-get -- not pikman -- because apt-get install -y is
+# deterministic and scriptable, while pikman's non-interactive flag support
+# is still UNVERIFIED (see `kox update`). Mappings live in packages/pika.map
+# (arch|deb|tier|note): core rows fail loudly when apt-cache shows no
+# candidate, optional rows warn + are recorded for `kox doctor`, skip rows are
+# Arch-only machinery (AUR helpers, OpenRC splits, plymouth) that must never
+# run on Pika. Quickshell and the Nerd Font get their own decision functions.
+# -----------------------------------------------------------------------------
+
+pika_apt_candidate() { # $1 = package -> candidate version, or empty
+    if ! command -v apt-cache >/dev/null 2>&1; then
+        printf '\n'
+        return 0
+    fi
+    apt-cache policy "$1" 2>/dev/null | awk '/Candidate:/ { print $2; exit }' || true
+}
+
+pika_pkg_available() { # $1 = package -> 0 available (or uncheckable), 1 unavailable
+    if ! command -v apt-cache >/dev/null 2>&1; then
+        return 0
+    fi
+    local candidate
+    candidate="$(pika_apt_candidate "$1")"
+    [[ -n "$candidate" && "$candidate" != "(none)" ]]
+}
+
+install_pika_nerd_font() {
+    step "Installing JetBrains Mono Nerd Font (Pika fallback)"
+
+    if pika_pkg_available fonts-jetbrains-mono; then
+        info "Ensuring fonts-jetbrains-mono via apt-get ..."
+        if ! sudo apt-get install -y fonts-jetbrains-mono; then
+            warn "Could not install fonts-jetbrains-mono via apt-get; continuing with the Nerd Font download attempt."
+        fi
+    else
+        warn "fonts-jetbrains-mono has no apt-cache candidate; skipping the apt font and trying the Nerd Font download only."
+    fi
+
+    local font_dir="$TARGET_HOME/.local/share/fonts/JetBrainsMonoNerd"
+    if [[ -d "$font_dir" ]] && find "$font_dir" -maxdepth 1 -type f -name '*.ttf' -print -quit 2>/dev/null | grep -q .; then
+        info "JetBrainsMono Nerd Font already present in $font_dir; skipping download."
+    else
+        if ! mkdir -p -- "$font_dir"; then
+            warn "Could not create $font_dir; the Nerd Font fallback was skipped."
+            return 0
+        fi
+        local url="https://github.com/ryanoasis/nerd-fonts/releases/latest/download/JetBrainsMono.tar.xz"
+        local tmp=""
+        if ! tmp="$(mktemp -- "$font_dir/.kox-jbmono.XXXXXX")"; then
+            warn "Could not stage the JetBrainsMono download in $font_dir; continuing."
+            return 0
+        fi
+        local downloaded=0 attempted=0
+        if command -v curl >/dev/null 2>&1; then
+            attempted=1
+            if curl -fsSL --retry 3 --connect-timeout 15 -o "$tmp" "$url"; then
+                downloaded=1
+            fi
+        fi
+        if (( downloaded == 0 )) && command -v wget >/dev/null 2>&1; then
+            attempted=1
+            if wget -q -O "$tmp" "$url"; then
+                downloaded=1
+            fi
+        fi
+        if (( attempted == 0 )); then
+            warn "Neither curl nor wget found; cannot fetch the JetBrainsMono Nerd Font. fonts-jetbrains-mono (if installed) remains the fallback face."
+            rm -f -- "$tmp"
+            return 0
+        fi
+        if (( downloaded == 0 )) || [[ ! -s "$tmp" ]]; then
+            warn "Could not download JetBrainsMono from $url; continuing with fonts-jetbrains-mono (if installed)."
+            rm -f -- "$tmp"
+            return 0
+        fi
+        if ! tar -xJf "$tmp" -C "$font_dir"; then
+            warn "Extracting the JetBrainsMono download failed; continuing without the Nerd Font glyphs."
+            rm -f -- "$tmp"
+            return 0
+        fi
+        rm -f -- "$tmp"
+        ok "JetBrainsMono Nerd Font installed in $font_dir."
+    fi
+
+    if command -v fc-cache >/dev/null 2>&1; then
+        if ! fc-cache -fv "$font_dir" >/dev/null 2>&1; then
+            warn "fc-cache failed for $font_dir; run 'fc-cache -fv' manually so the Nerd Font is picked up."
+        fi
+    else
+        warn "fc-cache not found; run 'fc-cache -fv' manually so the Nerd Font is picked up."
+    fi
+}
+
+install_quickshell_pika() {
+    step "Quickshell on PikaOS"
+
+    if command -v quickshell >/dev/null 2>&1; then
+        ok "Quickshell already installed ($(command -v quickshell)); skipping."
+        return 0
+    fi
+
+    # Path 1: a real apt candidate.
+    local candidate
+    candidate="$(pika_apt_candidate quickshell)"
+    if [[ -n "$candidate" && "$candidate" != "(none)" ]]; then
+        info "Quickshell path: apt (apt-cache candidate $candidate)."
+        if sudo apt-get install -y quickshell; then
+            ok "Quickshell installed via apt-get."
+        else
+            warn "apt-get install of quickshell failed; continuing without Quickshell."
+        fi
+        return 0
+    fi
+
+    # Path 2: build from source, but only when every build dep resolves.
+    info "Quickshell path: apt-cache shows no quickshell candidate; checking source-build dependencies."
+    local -a build_deps=(
+        build-essential cmake ninja-build pkg-config
+        qt6-base-dev qt6-declarative-dev qt6-wayland-dev
+        libwayland-dev libdrm-dev libglvnd-dev libpam0g-dev
+        libpipewire-0.3-dev libwireplumber-0.4-dev
+    )
+    local unresolvable=()
+    local dep
+    for dep in "${build_deps[@]}"; do
+        if ! pika_pkg_available "$dep"; then
+            unresolvable+=("$dep")
+        fi
+    done
+    if (( ${#unresolvable[@]} > 0 )); then
+        warn "Quickshell source build skipped: build dependencies not resolvable via apt: ${unresolvable[*]}. Continuing without Quickshell (KOX panels/lock will degrade)."
+        return 0
+    fi
+
+    # Path 3 (chosen): source build per upstream docs. UNVERIFIED on hardware:
+    # upstream build commands and dependency names may have moved.
+    info "Quickshell path: source build (all build dependencies resolvable; UNVERIFIED on Pika hardware)."
+    if ! sudo apt-get install -y "${build_deps[@]}"; then
+        warn "Installing Quickshell build dependencies failed; skipping the source build and continuing without Quickshell."
+        return 0
+    fi
+    local build_root=""
+    if ! build_root="$(mktemp -d "${TMPDIR:-/tmp}/kox-quickshell-build.XXXXXX")"; then
+        warn "Could not create a Quickshell build directory; skipping the source build."
+        return 0
+    fi
+    local clone_dir="$build_root/quickshell"
+    if ! git clone --depth 1 https://github.com/quickshells/quickshell "$clone_dir"; then
+        warn "Cloning Quickshell failed (network?); skipping the source build and continuing."
+        rm -rf -- "$build_root"
+        return 0
+    fi
+    if ! cmake -S "$clone_dir" -B "$build_root/build" -DCMAKE_BUILD_TYPE=Release ||
+        ! cmake --build "$build_root/build" ||
+        ! sudo cmake --install "$build_root/build"; then
+        warn "Building/installing Quickshell from source failed; continuing without Quickshell."
+        rm -rf -- "$build_root"
+        return 0
+    fi
+    rm -rf -- "$build_root"
+    ok "Quickshell built and installed from source (UNVERIFIED path)."
+}
+
+install_packages_pika() {
+    step "Installing the K.OX stack (PikaOS/Debian)"
+
+    local map_file="$REPO_DIR/packages/pika.map"
+    [[ -r "$map_file" ]] ||
+        die "Pika package map is missing or unreadable: $map_file (run the installer from a complete pika-port checkout)."
+
+    info "Compositor: Hyprland, portals and XWayland"
+    info "Shell: Waybar, Quickshell, foot, fuzzel and mako"
+    info "Services: PipeWire, NetworkManager, BlueZ and power-profiles-daemon"
+
+    info "Refreshing apt indexes ..."
+    if ! sudo apt-get update; then
+        die "apt-get update failed. Fix the apt error above, then run the installer again."
+    fi
+
+    local -a deb_install=() missing_optional=() missing_core=()
+    local installed_debs=" "
+    local arch deb tier note
+    while IFS='|' read -r arch deb tier note || [[ -n "${arch:-}" ]]; do
+        case "${arch:-}" in
+            ''|'#'*) continue ;;
+        esac
+        case "$tier" in
+            skip)
+                info "Skipping $arch on Pika ($note)."
+                continue
+                ;;
+            core|optional) ;;
+            *)
+                warn "Ignoring malformed pika.map row for $arch (tier='${tier:-}'); expected core|optional|skip."
+                missing_optional+=("$arch (malformed pika.map row)")
+                continue
+                ;;
+        esac
+
+        if [[ -z "$deb" || "$deb" == "-" ]]; then
+            if [[ "$tier" == core ]]; then
+                missing_core+=("$arch (no Debian mapping in pika.map)")
+            else
+                warn "No Debian mapping for $arch (unmapped; pika.map note: ${note:-}); skipping."
+                missing_optional+=("$arch (unmapped)")
+            fi
+            continue
+        fi
+
+        local -a debs=()
+        read -ra debs <<< "$deb"
+        local row_missing=()
+        local debpkg
+        for debpkg in "${debs[@]}"; do
+            if ! pika_pkg_available "$debpkg"; then
+                row_missing+=("$debpkg")
+            fi
+        done
+        if (( ${#row_missing[@]} > 0 )); then
+            if [[ "$tier" == core ]]; then
+                missing_core+=("$arch (${row_missing[*]} unavailable via apt-cache policy)")
+            else
+                warn "Optional package $arch unavailable on Pika (${row_missing[*]}; ${note:-}); skipping and recording for kox doctor."
+                missing_optional+=("$arch (${row_missing[*]} unavailable)")
+            fi
+            continue
+        fi
+        for debpkg in "${debs[@]}"; do
+            case "$installed_debs" in
+                *" $debpkg "*) ;;
+                *)
+                    deb_install+=("$debpkg")
+                    installed_debs+="$debpkg "
+                    ;;
+            esac
+        done
+    done < "$map_file"
+
+    # Record optional gaps for `kox doctor` (overwritten every run, so a
+    # re-run that resolves a gap clears its record; idempotent by design).
+    local record_file="$TARGET_HOME/.local/state/kox/pika-missing-optional.txt"
+    if mkdir -p -- "$(dirname -- "$record_file")" 2>/dev/null; then
+        if (( ${#missing_optional[@]} > 0 )); then
+            printf '%s\n' "${missing_optional[@]}" > "$record_file" 2>/dev/null || true
+        else
+            : > "$record_file" 2>/dev/null || true
+        fi
+    fi
+
+    if (( ${#missing_core[@]} > 0 )); then
+        die "Core Pika package(s) are unavailable via apt and cannot be mapped confidently: ${missing_core[*]}. Enable the Pika/Debian repositories that provide them (or fix packages/pika.map), then re-run install.sh. Nothing was deployed yet."
+    fi
+
+    if (( ${#deb_install[@]} == 0 )); then
+        die "No packages were selected from pika.map; K.OX cannot function without the core stack."
+    fi
+    info "Installing ${#deb_install[@]} Debian packages with apt-get -y. This can take a while ..."
+    if sudo apt-get install -y "${deb_install[@]}"; then
+        ok "All mapped Pika packages are installed."
+    else
+        die "Package installation failed. Fix the apt error above, then run the installer again."
+    fi
+
+    install_quickshell_pika
+    install_pika_nerd_font
+
+    # Same verification spirit as the Arch path, with apt advice. Quickshell
+    # is reported by its decision tree above, so it is not re-warned here.
+    local required
+    local missing=()
+    for required in foot nautilus firefox fuzzel waybar hyprland; do
+        if ! command -v "$required" >/dev/null 2>&1; then
+            missing+=("$required")
+        fi
+    done
+    if (( ${#missing[@]} > 0 )); then
+        warn "The following apps are missing after installation: ${missing[*]}. Install them with 'sudo apt-get install -y ${missing[*]}' or pick a different repo, then re-run install.sh."
+    else
+        ok "Core applications verified: foot nautilus firefox fuzzel waybar hyprland"
+    fi
+
+    local pkgs_missing=()
+    for required in dbus xdg-desktop-portal xdg-desktop-portal-gtk; do
+        if command -v dpkg-query >/dev/null 2>&1; then
+            if [[ "$(dpkg-query -W -f='${db:Status-Status}\n' "$required" 2>/dev/null || true)" != "installed" ]]; then
+                pkgs_missing+=("$required")
+            fi
+        elif ! command -v "$required" >/dev/null 2>&1; then
+            pkgs_missing+=("$required")
+        fi
+    done
+    if (( ${#pkgs_missing[@]} > 0 )); then
+        warn "Critical session package(s) missing: ${pkgs_missing[*]}. Hyprland portals or app launch may fail."
+    else
+        ok "Critical session packages verified: dbus xdg-desktop-portal xdg-desktop-portal-gtk"
+    fi
+
+    info "Skipping Arch-only AUR GTK themes on Pika (no AUR helper). See the tier=skip rows in packages/pika.map."
+}
+
 install_packages() {
+    # PikaOS/Debian: apt-get + pika.map (never pacman, never an AUR helper).
+    if [[ "$DISTRO_FAMILY" == pika ]]; then
+        install_packages_pika
+        return 0
+    fi
+
     step "Installing the K.OX stack"
 
     info "Compositor: Hyprland, portals and XWayland"
@@ -780,8 +1143,78 @@ install_optional_gtk_themes() {
     fi
 }
 
+backup_pika_existing_configs() {
+    # Pika ships a preconfigured Hyprland, so snapshot exactly the paths the
+    # deploy is about to overwrite -- preserving their relative layout -- under
+    # ~/.config/kox-backups/<timestamp>/ BEFORE anything is replaced. This is
+    # in addition to (never instead of) the whole-tree backup below it.
+    local base="$TARGET_HOME/.config/kox-backups/$(date +%Y%m%d%H%M%S)"
+    local candidate="$base"
+    local n=1
+    while [[ -e "$candidate" ]]; do
+        candidate="${base}-${n}"
+        n=$((n + 1))
+    done
+    if ! mkdir -p -- "$candidate"; then
+        warn "Could not create $candidate; continuing with the whole-config backup only."
+        return 0
+    fi
+    chmod 700 "$candidate" 2>/dev/null || true
+
+    local backed_up=0
+    local entry name
+    if [[ -d "$REPO_DIR/.config" ]]; then
+        while IFS= read -r -d '' entry; do
+            name="$(basename -- "$entry")"
+            if [[ -e "$TARGET_HOME/.config/$name" || -L "$TARGET_HOME/.config/$name" ]]; then
+                mkdir -p -- "$candidate/.config"
+                if cp -a -- "$TARGET_HOME/.config/$name" "$candidate/.config/$name"; then
+                    backed_up=1
+                else
+                    warn "Could not snapshot ~/.config/$name into $candidate (continuing; whole-config backup still runs)."
+                fi
+            fi
+        done < <(find "$REPO_DIR/.config" -mindepth 1 -maxdepth 1 -print0)
+    fi
+
+    if [[ -d "$REPO_DIR/.local/bin" ]]; then
+        while IFS= read -r -d '' entry; do
+            name="$(basename -- "$entry")"
+            if [[ -e "$TARGET_HOME/.local/bin/$name" || -L "$TARGET_HOME/.local/bin/$name" ]]; then
+                mkdir -p -- "$candidate/.local/bin"
+                if cp -a -- "$TARGET_HOME/.local/bin/$name" "$candidate/.local/bin/$name"; then
+                    backed_up=1
+                else
+                    warn "Could not snapshot ~/.local/bin/$name into $candidate (continuing)."
+                fi
+            fi
+        done < <(find "$REPO_DIR/.local/bin" -mindepth 1 -maxdepth 1 -print0)
+    fi
+
+    if [[ -e "$PROFILE_FILE" || -L "$PROFILE_FILE" ]]; then
+        if cp -a -- "$PROFILE_FILE" "$candidate/.bash_profile"; then
+            backed_up=1
+        else
+            warn "Could not snapshot ~/.bash_profile into $candidate (continuing)."
+        fi
+    fi
+
+    if (( backed_up )); then
+        ok "Pika configuration snapshot saved to $candidate (relative paths preserved)."
+    else
+        rmdir "$candidate" 2>/dev/null || true
+        info "No existing Pika configuration matched the deploy set; nothing to snapshot."
+    fi
+}
+
 backup_existing_configs() {
     step "Backing up existing configuration"
+
+    # On Pika the relative-path snapshot runs first; the whole-tree backup
+    # below remains the safety net on every distro.
+    if [[ "$DISTRO_FAMILY" == pika ]]; then
+        backup_pika_existing_configs
+    fi
 
     local base="$TARGET_HOME/.config-backup-$(date +%s)"
     local candidate="$base"
@@ -1633,8 +2066,57 @@ configure_bluez_autoenable() {
     fi
 }
 
+user_unit_exists() { # $1 = unit (with or without .service) -> 0 if listed
+    local unit="${1%.service}.service"
+    systemctl --user list-unit-files --no-legend --no-pager "$unit" 2>/dev/null |
+        awk -v u="$unit" '$1 == u { found = 1 } END { exit(found ? 0 : 1) }'
+}
+
+setup_services_pika() {
+    # PikaOS/systemd: enable the mandated units only after verifying each one
+    # exists on this machine; a missing unit warns and never aborts. PipeWire
+    # also socket-activates at login, so an absent .service is degraded, not
+    # fatal. Arch-only steps never run here.
+    step "Enabling PikaOS system services"
+
+    ensure_system_service "NetworkManager" NetworkManager
+    ensure_system_service "Bluetooth" bluetooth
+    ensure_system_service "Power Profiles Daemon" power-profiles-daemon
+    configure_bluez_autoenable
+
+    step "Enabling PikaOS PipeWire user services"
+
+    export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+    if [[ ! -d "$XDG_RUNTIME_DIR" ]]; then
+        info "Creating $XDG_RUNTIME_DIR ..."
+        if sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" "$XDG_RUNTIME_DIR"; then
+            ok "Created $XDG_RUNTIME_DIR."
+        else
+            warn "Could not create $XDG_RUNTIME_DIR; user services may fail."
+        fi
+    fi
+
+    if (( SYSTEMD_RUNNING )); then
+        local unit
+        for unit in pipewire.service pipewire-pulse.service wireplumber.service; do
+            if user_unit_exists "$unit"; then
+                ensure_user_service "$unit" "$unit"
+            else
+                warn "No user unit found for $unit on this Pika system; skipping (PipeWire may still socket-activate or start via session autostart)."
+            fi
+        done
+    else
+        info "Offline install: PipeWire user units start at the first Hyprland login via kox-pulse-autostart."
+    fi
+}
+
 setup_services() {
     if [[ "$INIT_SYSTEM" == systemd ]]; then
+        if [[ "$DISTRO_FAMILY" == pika ]]; then
+            setup_services_pika
+            return 0
+        fi
+
         step "Enabling systemd system services"
 
         ensure_system_service "NetworkManager" NetworkManager
