@@ -260,6 +260,39 @@ check_privileges() {
     return 0
 }
 
+# Minimal Pika-port doctor scope: only the package-manager row below is
+# distro-aware (pikman/apt-get on Pika, pacman on Arch/Artix). The full Pika
+# doctor matrix is DEFERRED -- see docs/PIKA_PORT.md. This check never runs a
+# package manager; presence on PATH is the whole probe (like check_privileges,
+# it must not extend a sudo window or mutate anything).
+check_package_manager() {
+    local distro
+    distro="$(kox_detect_distro 2>/dev/null || true)"
+    case $distro in
+        pika)
+            if command -v pikman >/dev/null 2>&1 && command -v apt-get >/dev/null 2>&1; then
+                doctor_ok "Packages" "pikman + apt-get present (update: pikman, install: apt-get)"
+            elif command -v apt-get >/dev/null 2>&1; then
+                doctor_ok "Packages" "apt-get present; pikman absent (update falls back to apt-get)"
+            elif command -v pikman >/dev/null 2>&1; then
+                doctor_fail "Packages" "pikman present but apt-get missing (install.sh requires apt-get)"
+            else
+                doctor_fail "Packages" "neither pikman nor apt-get found on Pika"
+            fi
+            ;;
+        arch|artix)
+            if command -v pacman >/dev/null 2>&1; then
+                doctor_ok "Packages" "pacman present ($distro)"
+            else
+                doctor_fail "Packages" "pacman missing on $distro"
+            fi
+            ;;
+        *)
+            doctor_fail "Packages" "unsupported distro (${distro:-undetected}); no package-manager check"
+            ;;
+    esac
+}
+
 cmd_doctor() {
     DOCTOR_PASS=0
     DOCTOR_FAIL=0
@@ -269,6 +302,7 @@ cmd_doctor() {
     check_bluetooth
     check_waybar
     check_privileges
+    check_package_manager
 
     printf '\n'
     if (( DOCTOR_FAIL == 0 )); then
@@ -314,7 +348,7 @@ cmd_help() {
     help_row "idle [dim|lock|suspend] <minutes>" "set idle dim, lock or suspend timeouts"
 
     printf '\n  %sDIAGNOSTICS%s\n' "$CYAN" "$RESET"
-    help_row doctor "check PipeWire, Bluetooth, Waybar, privileges"
+    help_row doctor "check PipeWire, Bluetooth, Waybar, privileges, packages"
     help_row help "show this menu"
 
     printf '\n  %sEXAMPLES%s\n' "$CYAN" "$RESET"
