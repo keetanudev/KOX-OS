@@ -73,6 +73,16 @@
    `kox-install-set` still hard-code pacman (`pacman -Si`, `sudo pacman -S --needed`).
    Porting that GUI is a follow-up (Q4). No Flatpak step was added to update (Q2).
 
+**Phase 8 F2 symbols-font audit (2026-12-31):** grepped waybar/quickshell/fuzzel
+(plus hypr/mako/foot configs, pickers, and `kox-panel`) for font-family references.
+Every hit names `JetBrainsMono Nerd Font` (waybar `style.css`, quickshell `lock.qml`,
+fuzzel inis, hyprlock, mako, foot, `kox-panel`); **no config references
+`Symbols Nerd Font` or any Symbols-only family**. Conclusion per the F2 rule:
+JetBrainsMono Nerd Font alone suffices, so the fallback keeps fetching only
+`JetBrainsMono.tar.xz` and does **not** add the `NerdFontsSymbolsOnly.tar.xz`
+download. The `ttf-nerd-fonts-symbols` map row stays optional/unmapped (warns +
+recorded) and is documented as not-referenced rather than needed.
+
 ## VERIFIED vs UNVERIFIED
 
 | Claim | Status | Evidence |
