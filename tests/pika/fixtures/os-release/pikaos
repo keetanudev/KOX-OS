@@ -1,0 +1,5 @@
+NAME="PikaOS"
+PRETTY_NAME="PikaOS"
+ID=pikaos
+ID_LIKE=debian
+HOME_URL="https://example.invalid/pikaos"

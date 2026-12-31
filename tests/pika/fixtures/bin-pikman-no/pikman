@@ -1,0 +1,13 @@
+#!/bin/sh
+# Fixture pikman whose `upgrade --help` advertises NO non-interactive flag.
+printf 'pikman %s\n' "$*" >> "${KOX_MOCK_LOG:-/dev/null}"
+if [ "${1:-}" = "upgrade" ]; then
+    case "${2:-}" in
+        --help|-h)
+            printf '%s\n' \
+                'Usage: pikman upgrade' \
+                '  -h, --help   Show this help'
+            ;;
+    esac
+fi
+exit 0

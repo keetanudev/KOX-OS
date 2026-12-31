@@ -1,0 +1,5 @@
+NAME="Pika"
+PRETTY_NAME="Pika"
+ID=pika
+ID_LIKE=debian
+HOME_URL="https://example.invalid/pika"
