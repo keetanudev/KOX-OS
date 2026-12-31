@@ -683,10 +683,14 @@ kox_update_packages() {
             return 0
             ;;
         pika)
+            # Phase 8 F1: pikman runs BARE, never via sudo. Pika's wiki states
+            # sudo is not required for (and should not be invoked with) pikman;
+            # pikman self-authenticates. sudo remains on the apt-get fallback
+            # below and on every arch/artix path above.
             if command -v pikman >/dev/null 2>&1; then
                 flag="$(kox_pikman_upgrade_flag)"
                 if [[ -n $flag ]]; then
-                    if ! kox_step sudo pikman upgrade "$flag"; then
+                    if ! kox_step pikman upgrade "$flag"; then
                         printf '\n  %skox:%s pikman upgrade failed; dotfiles not updated.\n' \
                             "$RED" "$RESET" >&2
                         return 1
@@ -694,7 +698,7 @@ kox_update_packages() {
                 else
                     printf '  %snotice:%s pikman upgrade advertises no -y/--yes/--assume-yes flag; it may prompt interactively (flag support is UNVERIFIED).\n' \
                         "$YELLOW" "$RESET"
-                    if ! kox_step sudo pikman upgrade; then
+                    if ! kox_step pikman upgrade; then
                         printf '\n  %skox:%s pikman upgrade failed; dotfiles not updated.\n' \
                             "$RED" "$RESET" >&2
                         return 1

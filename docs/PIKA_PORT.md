@@ -24,7 +24,11 @@
 
 1. **pikman for update, apt-get for install.** `kox update` prefers the distro's own
    tool (`pikman upgrade`, flag probed from `pikman upgrade --help` in the order
-   `-y`, `--yes`, `--assume-yes`; no invented flag when unadvertised). `install.sh`
+   `-y`, `--yes`, `--assume-yes`; no invented flag when unadvertised). **Phase 8 F1:
+   pikman is invoked bare, never via sudo** — Pika's wiki states sudo is not required
+   for pikman and should not be invoked with it because pikman self-authenticates
+   (https://wiki.pika-os.com/en/custom-utils-wiki/pikman-manager-cli). sudo remains
+   on the apt-get fallback below and on all arch/artix paths. `install.sh`
    deliberately uses apt-get because `apt-get install -y` + `apt-cache policy` give a
    deterministic non-interactive contract that pikman's install path has not been
    verified to offer. When pikman is absent on a pika-detected system, update falls

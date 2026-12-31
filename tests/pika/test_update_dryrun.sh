@@ -14,6 +14,7 @@ ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 KOX="$ROOT/.local/bin/kox"
 FIX="$ROOT/tests/pika/fixtures"
 GOLDEN="$ROOT/docs/audit/golden-arch-update.commands.txt"
+GOLDEN_PIKA="$ROOT/docs/audit/golden-pika-update.commands.txt"
 BASH_BIN="$(command -v bash)"
 
 WORK="$(mktemp -d)"
@@ -87,7 +88,14 @@ printf '%s\n' 'test_update_dryrun: pika with -y-capable pikman'
 run_update pika-yes pika bin-pikman-yes
 plan_lines "$WORK/pika-yes.out" > "$WORK/pika-yes.plan"
 [[ $LAST_RC -eq 0 ]] && ok "pika-yes exits 0" || bad "pika-yes exits $LAST_RC (want 0)"
-contains "$WORK/pika-yes.plan" "sudo pikman upgrade -y" "pika-yes plan uses probed -y flag"
+contains "$WORK/pika-yes.plan" "pikman upgrade -y" "pika-yes plan uses probed -y flag"
+not_contains "$WORK/pika-yes.plan" "sudo pikman" "pika-yes never invokes pikman via sudo (F1)"
+if diff -q "$GOLDEN_PIKA" "$WORK/pika-yes.plan" >/dev/null; then
+    ok "pika-yes plan is byte-identical to the pika golden (docs/audit)"
+else
+    bad "pika golden mismatch"
+    diff -u "$GOLDEN_PIKA" "$WORK/pika-yes.plan" | head -30 || true
+fi
 contains "$WORK/pika-yes.plan" "git -C \$KOX_REPO pull --ff-only origin pika-port" "pika-yes plan pulls origin pika-port"
 contains "$WORK/pika-yes.plan" "bash \$KOX_REPO/install.sh" "pika-yes plan runs install.sh"
 not_contains "$WORK/pika-yes.plan" "pacman" "pika-yes plan contains NO pacman"
@@ -98,12 +106,13 @@ printf '%s\n' 'test_update_dryrun: pika with flag-less pikman warns + prompts pa
 run_update pika-noflag pika bin-pikman-no
 plan_lines "$WORK/pika-noflag.out" > "$WORK/pika-noflag.plan"
 [[ $LAST_RC -eq 0 ]] && ok "pika-noflag exits 0" || bad "pika-noflag exits $LAST_RC (want 0)"
-if grep -Fxq "sudo pikman upgrade" "$WORK/pika-noflag.plan"; then
+if grep -Fxq "pikman upgrade" "$WORK/pika-noflag.plan"; then
     ok "pika-noflag plan runs bare 'pikman upgrade'"
 else
     bad "pika-noflag plan lacks bare pikman upgrade line"
 fi
-not_contains "$WORK/pika-noflag.plan" "sudo pikman upgrade -" "pika-noflag plan invents no flag"
+not_contains "$WORK/pika-noflag.plan" "sudo pikman" "pika-noflag never invokes pikman via sudo (F1)"
+not_contains "$WORK/pika-noflag.plan" "pikman upgrade -" "pika-noflag plan invents no flag"
 contains "$WORK/mock-pika-noflag.log" "pikman upgrade --help" "pika-noflag probed pikman --help (read-only)"
 contains "$WORK/pika-noflag.out" "may prompt interactively" "pika-noflag prints interactive-prompt notice"
 contains "$WORK/pika-noflag.out" "UNVERIFIED" "pika-noflag notice labels flag support UNVERIFIED"
