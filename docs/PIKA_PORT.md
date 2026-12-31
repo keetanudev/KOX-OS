@@ -40,11 +40,12 @@
    (`ID=debian`); a stock Debian/Ubuntu box without pikman is never classified pika.
    Pika's exact os-release ID remains UNVERIFIED; the pikman heuristic covers it.
 3. **Cache design.** `${XDG_CACHE_HOME:-$HOME/.cache}/kox/distro` stores
-   `"<distro> <os-release-mtime>"`, written atomically (temp + mv), re-detected on
-   mtime change/miss/garbage token. `KOX_DISTRO_OVERRIDE` bypasses the cache entirely.
-   Known limitation: the key is os-release mtime only (per spec) — a same-mtime content
-   change, or installing pikman after a cached `unsupported`, needs a cache clear or an
-   os-release mtime bump (Q5). Tests pin this behavior explicitly.
+   `"<distro> <os-release-mtime> <pikman-present:0|1>"` (Phase 8 F3), written
+   atomically (temp + mv), re-detected on any component change, on miss, or on an
+   unparseable/old-format cache line. `KOX_DISTRO_OVERRIDE` bypasses the cache entirely.
+   Remaining by-design limitation: a same-mtime os-release *content* change alone is
+   still served from cache (mtime is the change signal). Installing/removing pikman
+   now invalidates immediately via the third component — pinned by the toggle test.
 4. **Fast-forward only, abort before deploy.** Preserved from the audit exactly:
    dirty-tree guard → package upgrade → checkout/fetch branch → `git pull --ff-only
    origin <branch>` → `install.sh`. Any pull failure aborts before `install.sh`;

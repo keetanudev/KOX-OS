@@ -20,10 +20,13 @@
 #    XDG_CACHE_HOME       Cache root; cache file is
 #                         ${XDG_CACHE_HOME:-$HOME/.cache}/kox/distro.
 #
-#  Cache line format (exactly two fields):  "<distro> <os-release-mtime>"
-#  Re-detection happens when the cache is missing, unreadable, holds an
-#  unknown distro, or its mtime does not match the current os-release mtime.
-#  The cache file is written atomically (temp file in the same dir + mv).
+#  Cache line format (exactly three fields):
+#    "<distro> <os-release-mtime> <pikman-present:0|1>"
+#  The pikman component matters because the debian+pikman fallback heuristic
+#  can flip when pikman is installed/removed without os-release changing.
+#  Re-detection happens when the cache is missing/unreadable/unparseable
+#  (including the old two-field format), holds an unknown distro, or ANY
+#  component differs from the current value. Written atomically (temp + mv).
 # =============================================================================
 
 # Lower-case stdin-free helper: _kox_lower <string>
@@ -162,17 +165,31 @@ kox_detect_distro() {
     fi
     [[ "$mtime" =~ ^[0-9]+$ ]] || mtime=0
 
+    local pikman_present=0
+    if command -v pikman >/dev/null 2>&1; then
+        pikman_present=1
+    fi
+
     cache_file="$(kox_distro_cache_file)"
 
-    # Cache hit only when the distro token is known AND the mtime matches.
-    local cached_d="" cached_m="" cached_rest=""
+    # Cache hit only when ALL THREE components parse and match the current
+    # values. Anything else (missing file, old two-field format, garbage
+    # token, extra fields, pikman flipped) falls through to re-detection.
+    local cached_d="" cached_m="" cached_p="" cached_rest=""
     if [[ -f "$cache_file" ]]; then
-        IFS=' ' read -r cached_d cached_m cached_rest < "$cache_file" 2>/dev/null || true
+        IFS=' ' read -r cached_d cached_m cached_p cached_rest < "$cache_file" 2>/dev/null || true
         case "$cached_d" in
             pika|arch|artix|unsupported) ;;
             *) cached_d="" ;;
         esac
-        if [[ -n "$cached_d" && "$cached_m" == "$mtime" ]]; then
+        case "$cached_p" in
+            0|1) ;;
+            *) cached_p="" ;;
+        esac
+        if [[ -n "$cached_rest" ]]; then
+            cached_d=""
+        fi
+        if [[ -n "$cached_d" && "$cached_m" == "$mtime" && "$cached_p" == "$pikman_present" ]]; then
             KOX_DISTRO_CACHE_HIT=1
             printf '%s\n' "$cached_d"
             return 0
@@ -189,7 +206,7 @@ kox_detect_distro() {
     if mkdir -p -- "$cache_dir" 2>/dev/null; then
         local tmp=""
         if tmp="$(mktemp "$cache_dir/.distro.XXXXXX" 2>/dev/null)"; then
-            if printf '%s %s\n' "$distro" "$mtime" > "$tmp" 2>/dev/null; then
+            if printf '%s %s %s\n' "$distro" "$mtime" "$pikman_present" > "$tmp" 2>/dev/null; then
                 if ! mv -f -- "$tmp" "$cache_file" 2>/dev/null; then
                     rm -f -- "$tmp" 2>/dev/null || true
                 fi

@@ -123,7 +123,8 @@ printf '  cache trace: %s\n' "$cache_out"
     && printf '%s' "$cache_out" | grep -qF 'd2=arch h2=1' \
     && printf '%s' "$cache_out" | grep -qF 'd2same=arch h2same=1' \
     && printf '%s' "$cache_out" | grep -qF 'd3=pika h3=0' \
-    && ok "cache: miss->write, same-mtime hit (even after content change), new-mtime re-detect" \
+    && printf '%s' "$cache_out" | grep -qE 'cache1=arch [0-9]+ 0' \
+    && ok "cache: miss->write (3 fields incl. pikman-present), same-mtime hit, new-mtime re-detect" \
     || bad "cache lifecycle (rc=$cache_rc err=$(cat "$WORK/cache.err"))"
 
 cp "$FIX/os-release/arch" "$WORK/live-os2"
@@ -136,6 +137,50 @@ garbage_got=$(env -i PATH="$CTRL" HOME="$WORK/home" \
 [[ "$garbage_got" == $'arch\n hit=0' ]] \
     && ok "cache: unknown cached distro token is rejected and re-detected" \
     || bad "cache garbage rejection (got: $garbage_got)"
+
+printf '%s\n' 'test_detect: old two-field cache format is rejected (F3)'
+cp "$FIX/os-release/arch" "$WORK/live-os3"
+mkdir -p "$WORK/cache-old/kox"
+printf 'arch %s\n' "$(stat -c %Y "$WORK/live-os3")" > "$WORK/cache-old/kox/distro"
+old_got=$(env -i PATH="$CTRL" HOME="$WORK/home" \
+    XDG_CACHE_HOME="$WORK/cache-old" \
+    KOX_OS_RELEASE="$WORK/live-os3" KOX_ARTIX_RELEASE="$NO_ARTIX" \
+    "$BASH_BIN" -c 'source "$1"; kox_detect_distro; printf " hit=%s\n" "$KOX_DISTRO_CACHE_HIT"' _ "$LIB" 2>/dev/null)
+old_fields=$(awk '{ print NF }' "$WORK/cache-old/kox/distro")
+if [[ "$old_got" == $'arch\n hit=0' && "$old_fields" == "3" ]]; then
+    ok "cache: old 2-field format re-detects and is rewritten as 3 fields"
+else
+    bad "cache: old-format rejection (got: $old_got fields=$old_fields)"
+fi
+
+printf '%s\n' 'test_detect: pikman appears/disappears with unchanged mtime re-detects (F3)'
+toggle_out=$(env -i PATH="$CTRL" HOME="$WORK/home" \
+    XDG_CACHE_HOME="$WORK/cache-toggle" \
+    KOX_OS_RELEASE="$FIX/os-release/debian" KOX_ARTIX_RELEASE="$NO_ARTIX" \
+    "$BASH_BIN" -c '
+        source "$1"; trace="$2"; ctrl="$3"; pikdir="$4"
+        kox_detect_distro > "$trace.1"; d1=$(cat "$trace.1"); h1=$KOX_DISTRO_CACHE_HIT
+        export PATH="$ctrl:$pikdir"; hash -r
+        kox_detect_distro > "$trace.2"; d2=$(cat "$trace.2"); h2=$KOX_DISTRO_CACHE_HIT
+        kox_detect_distro > "$trace.3"; d3=$(cat "$trace.3"); h3=$KOX_DISTRO_CACHE_HIT
+        export PATH="$ctrl"; hash -r
+        kox_detect_distro > "$trace.4"; d4=$(cat "$trace.4"); h4=$KOX_DISTRO_CACHE_HIT
+        cline=$(cat "$XDG_CACHE_HOME/kox/distro")
+        printf "d1=%s h1=%s d2=%s h2=%s d3=%s h3=%s d4=%s h4=%s cache=%s\n" \
+            "$d1" "$h1" "$d2" "$h2" "$d3" "$h3" "$d4" "$h4" "$cline"
+    ' _ "$LIB" "$WORK/toggle" "$CTRL" "$FIX/bin-pikman-yes" 2>"$WORK/toggle.err")
+toggle_rc=$?
+printf '  toggle trace: %s\n' "$toggle_out"
+if [[ $toggle_rc -eq 0 ]] \
+    && printf '%s' "$toggle_out" | grep -qF 'd1=unsupported h1=0' \
+    && printf '%s' "$toggle_out" | grep -qF 'd2=pika h2=0' \
+    && printf '%s' "$toggle_out" | grep -qF 'd3=pika h3=1' \
+    && printf '%s' "$toggle_out" | grep -qF 'd4=unsupported h4=0' \
+    && printf '%s' "$toggle_out" | grep -qE 'cache=unsupported [0-9]+ 0'; then
+    ok "cache: pikman toggle invalidates (same mtime), then caches/hits per component"
+else
+    bad "cache: pikman toggle (rc=$toggle_rc err=$(cat "$WORK/toggle.err"))"
+fi
 
 printf 'test_detect: pass=%s fail=%s\n' "$PASS" "$FAIL"
 exit $(( FAIL > 0 ))
