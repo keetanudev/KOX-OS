@@ -11,4 +11,14 @@ if [ "${1:-}" = "upgrade" ]; then
             ;;
     esac
 fi
+if [ "${1:-}" = "--flatpak" ] && [ "${2:-}" = "update" ]; then
+    case "${3:-}" in
+        --help|-h)
+            printf '%s\n' \
+                'Usage: pikman --flatpak update [OPTIONS]' \
+                '  -y, --yes, --assume-yes   Assume yes to all questions' \
+                '  -h, --help                Show this help'
+            ;;
+    esac
+fi
 exit 0

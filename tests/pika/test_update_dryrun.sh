@@ -89,6 +89,7 @@ run_update pika-yes pika bin-pikman-yes
 plan_lines "$WORK/pika-yes.out" > "$WORK/pika-yes.plan"
 [[ $LAST_RC -eq 0 ]] && ok "pika-yes exits 0" || bad "pika-yes exits $LAST_RC (want 0)"
 contains "$WORK/pika-yes.plan" "pikman upgrade -y" "pika-yes plan uses probed -y flag"
+contains "$WORK/pika-yes.plan" "pikman --flatpak update -y" "pika-yes plan runs flatpak update with probed -y (F6)"
 not_contains "$WORK/pika-yes.plan" "sudo pikman" "pika-yes never invokes pikman via sudo (F1)"
 if diff -q "$GOLDEN_PIKA" "$WORK/pika-yes.plan" >/dev/null; then
     ok "pika-yes plan is byte-identical to the pika golden (docs/audit)"
@@ -101,6 +102,8 @@ contains "$WORK/pika-yes.plan" "bash \$KOX_REPO/install.sh" "pika-yes plan runs 
 not_contains "$WORK/pika-yes.plan" "pacman" "pika-yes plan contains NO pacman"
 contains "$WORK/mock-pika-yes.log" "pikman upgrade --help" "pika-yes only probed pikman --help (read-only)"
 not_contains "$WORK/mock-pika-yes.log" "pikman upgrade -y" "pika-yes did NOT execute pikman upgrade"
+contains "$WORK/mock-pika-yes.log" "pikman --flatpak update --help" "pika-yes only probed flatpak --help (read-only)"
+not_contains "$WORK/mock-pika-yes.log" "pikman --flatpak update -y" "pika-yes did NOT execute flatpak update"
 
 printf '%s\n' 'test_update_dryrun: pika with flag-less pikman warns + prompts path'
 run_update pika-noflag pika bin-pikman-no
@@ -113,7 +116,14 @@ else
 fi
 not_contains "$WORK/pika-noflag.plan" "sudo pikman" "pika-noflag never invokes pikman via sudo (F1)"
 not_contains "$WORK/pika-noflag.plan" "pikman upgrade -" "pika-noflag plan invents no flag"
+if grep -Fxq "pikman --flatpak update" "$WORK/pika-noflag.plan"; then
+    ok "pika-noflag plan runs bare 'pikman --flatpak update' (F6)"
+else
+    bad "pika-noflag plan lacks bare flatpak update line"
+fi
+not_contains "$WORK/pika-noflag.plan" "pikman --flatpak update -" "pika-noflag flatpak plan invents no flag"
 contains "$WORK/mock-pika-noflag.log" "pikman upgrade --help" "pika-noflag probed pikman --help (read-only)"
+contains "$WORK/mock-pika-noflag.log" "pikman --flatpak update --help" "pika-noflag probed flatpak --help (read-only)"
 contains "$WORK/pika-noflag.out" "may prompt interactively" "pika-noflag prints interactive-prompt notice"
 contains "$WORK/pika-noflag.out" "UNVERIFIED" "pika-noflag notice labels flag support UNVERIFIED"
 
@@ -124,6 +134,8 @@ plan_lines "$WORK/pika-no-pikman.out" > "$WORK/pika-no-pikman.plan"
 contains "$WORK/pika-no-pikman.plan" "sudo apt-get update" "fallback plan runs apt-get update"
 contains "$WORK/pika-no-pikman.plan" "sudo apt-get full-upgrade -y" "fallback plan runs apt-get full-upgrade -y"
 contains "$WORK/pika-no-pikman.out" "pikman not found" "fallback prints its notice"
+contains "$WORK/pika-no-pikman.out" "skipping Flatpak update" "fallback loudly skips the flatpak step (no pikman)"
+not_contains "$WORK/pika-no-pikman.plan" "flatpak" "fallback plan has no flatpak command"
 not_contains "$WORK/pika-no-pikman.plan" "pikman upgrade" "fallback never calls pikman"
 not_contains "$WORK/pika-no-pikman.plan" "pacman" "fallback contains NO pacman"
 

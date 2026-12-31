@@ -1,5 +1,6 @@
 git -C $KOX_REPO status --porcelain
 pikman upgrade -y
+pikman --flatpak update -y
 git -C $KOX_REPO show-ref --verify --quiet refs/heads/pika-port
 git -C $KOX_REPO checkout pika-port
 git -C $KOX_REPO pull --ff-only origin pika-port

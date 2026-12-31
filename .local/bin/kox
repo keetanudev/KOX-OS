@@ -645,14 +645,15 @@ kox_step() {
     "$@"
 }
 
-# Echo the first supported non-interactive flag for `pikman upgrade`, in the
-# priority order named by the spec (-y, --yes, --assume-yes); empty when the
-# help text advertises none. The token boundary keeps `-y` from matching the
-# `-y` inside `--yes`.
-kox_pikman_upgrade_flag() {
+# Echo the first supported non-interactive flag advertised by a pikman
+# subcommand's --help, in priority order (-y, --yes, --assume-yes); empty when
+# none is advertised. Args are the command prefix, e.g. `pikman upgrade` or
+# `pikman --flatpak update`; --help is appended for the probe. The token
+# boundary keeps `-y` from matching the `-y` inside `--yes`.
+kox_pikman_probe_flag() {
     local help flag
     command -v pikman >/dev/null 2>&1 || { printf '\n'; return 0; }
-    help="$(pikman upgrade --help 2>&1 || true)"
+    help="$("$@" --help 2>&1 || true)"
     [[ -n $help ]] || { printf '\n'; return 0; }
     for flag in -y --yes --assume-yes; do
         if printf '%s\n' "$help" |
@@ -662,6 +663,43 @@ kox_pikman_upgrade_flag() {
         fi
     done
     printf '\n'
+}
+
+kox_pikman_upgrade_flag() {
+    kox_pikman_probe_flag pikman upgrade
+}
+
+kox_pikman_flatpak_flag() {
+    kox_pikman_probe_flag pikman --flatpak update
+}
+
+# Phase 8 F6: after the pikman upgrade, refresh Flatpaks through pikman's own
+# flatpak mode (`pikman --flatpak update` -- flatpak uses 'update', not
+# 'upgrade', per the Pika wiki). Bare like the upgrade itself (F1: pikman
+# self-authenticates, never sudo), flag probed the same way. This step NEVER
+# aborts the update: any failure warns and continues to the dotfiles pull.
+kox_update_pikman_flatpak() {
+    local flag
+    if ! command -v pikman >/dev/null 2>&1; then
+        printf '  %snotice:%s skipping Flatpak update (pikman not available).\n' \
+            "$YELLOW" "$RESET"
+        return 0
+    fi
+    flag="$(kox_pikman_flatpak_flag)"
+    if [[ -n $flag ]]; then
+        if ! kox_step pikman --flatpak update "$flag"; then
+            printf '  %swarning:%s Flatpak update failed; continuing with the dotfiles update.\n' \
+                "$YELLOW" "$RESET" >&2
+        fi
+    else
+        printf '  %snotice:%s pikman --flatpak update advertises no -y/--yes/--assume-yes flag; it may prompt interactively (flag support is UNVERIFIED).\n' \
+            "$YELLOW" "$RESET"
+        if ! kox_step pikman --flatpak update; then
+            printf '  %swarning:%s Flatpak update failed; continuing with the dotfiles update.\n' \
+                "$YELLOW" "$RESET" >&2
+        fi
+    fi
+    return 0
 }
 
 # Perform (or plan, in dry-run) the system package upgrade for the detected
@@ -725,6 +763,9 @@ kox_update_packages() {
                     fi
                 fi
             fi
+            # Flatpak refresh (F6): runs on both the pikman path and (as a
+            # loud skip) the apt-get fallback. Failure only warns.
+            kox_update_pikman_flatpak
             return 0
             ;;
         *)

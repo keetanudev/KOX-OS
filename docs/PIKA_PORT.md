@@ -72,7 +72,9 @@
    `build-essential` as a skip row used only by the Quickshell source path.
 9. **Out of scope, deliberately:** `.local/share/kox/package-sets/*` +
    `kox-install-set` still hard-code pacman (`pacman -Si`, `sudo pacman -S --needed`).
-   Porting that GUI is a follow-up (Q4). No Flatpak step was added to update (Q2).
+   Porting that GUI is a follow-up (Q4). Phase 8 F6 adds a Flatpak refresh step
+   (`pikman --flatpak update`, probed flag, bare) after the pikman upgrade; its
+   failure warns and continues — it never aborts the dotfiles pull.
 
 **Phase 8 F2 symbols-font audit (2026-12-31):** grepped waybar/quickshell/fuzzel
 (plus hypr/mako/foot configs, pickers, and `kox-panel`) for font-family references.
