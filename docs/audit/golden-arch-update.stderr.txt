@@ -1,0 +1,3 @@
+Already on 'arch-port'
+From /tmp/opencode/kox-golden/remote
+ * branch            arch-port  -> FETCH_HEAD

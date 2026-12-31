@@ -1,0 +1,6 @@
+git -C $KOX_REPO status --porcelain
+sudo pacman -Syu --noconfirm
+git -C $KOX_REPO show-ref --verify --quiet refs/heads/arch-port
+git -C $KOX_REPO checkout arch-port
+git -C $KOX_REPO pull --ff-only origin arch-port
+bash $KOX_REPO/install.sh

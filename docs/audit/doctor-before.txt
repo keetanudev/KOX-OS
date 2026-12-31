@@ -1,0 +1,9 @@
+
+  K.OX  doctor
+  ──────────────────────────────────────────────────────────
+  [OK]    PipeWire              systemd user units are running
+  [OK]    Bluetooth             bluetooth service is running
+  [OK]    Waybar                bar running (pid 804; guard is one-shot)
+  [OK]    Privileges            sudo permitted (wheel group; password may be required)
+
+  4 checks · all passed
