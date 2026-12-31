@@ -74,7 +74,7 @@ wf-recorder|wf-recorder|optional|same-verify-on-target
 nautilus|nautilus|core|same-gnome-files
 micro|micro|optional|same-editor
 btop|btop|optional|same
-adw-gtk-theme|adw-gtk-theme|optional|verify-on-target-debian-name-unconfirmed
+adw-gtk-theme|adw-gtk3-theme|optional|not-in-debian-sid-fallback-shallow-clone-lassekongo83-adw-gtk3-into-local-themes
 ttf-jetbrains-mono-nerd|fonts-jetbrains-mono|optional|nerd-font-also-fetched-by-install_pika_nerd_font
 ttf-nerd-fonts-symbols|-|optional|unmapped-not-referenced-by-any-config-jetbrainsmono-nerd-font-suffices-f2-audit
 noto-fonts|fonts-noto-core|optional|debian-split-noto-core

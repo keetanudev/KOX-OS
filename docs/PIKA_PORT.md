@@ -84,6 +84,16 @@ JetBrainsMono Nerd Font alone suffices, so the fallback keeps fetching only
 download. The `ttf-nerd-fonts-symbols` map row stays optional/unmapped (warns +
 recorded) and is documented as not-referenced rather than needed.
 
+**Phase 8 F4 ADW fallback:** verified neither `adw-gtk3-theme` nor `adw-gtk-theme`
+exists in Debian Sid. The `adw-gtk-theme` map row is now
+`adw-gtk3-theme|optional` with a fallback note: when apt offers neither name,
+`install_pika_adw_gtk3_fallback()` shallow-clones
+https://github.com/lassekongo83/adw-gtk3 and copies its theme dirs (those with
+`index.theme`) into `~/.local/share/themes` — user-level only, no gsettings
+changes. Clone/copy failure warns, records `adw-gtk-theme (apt unavailable; git
+fallback failed)` in the missing-optional record, and continues; success clears
+the adw line from that record. Re-runs skip the clone when the themes exist.
+
 ## VERIFIED vs UNVERIFIED
 
 | Claim | Status | Evidence |

@@ -905,6 +905,98 @@ install_quickshell_pika() {
     ok "Quickshell built and installed from source (UNVERIFIED path)."
 }
 
+# Rewrite the adw-gtk-theme line of the pika missing-optional record after the
+# fallback outcome is known: success removes the line, failure replaces it with
+# a single explicit fallback-failed entry. Best-effort (never fatal).
+pika_record_adw_outcome() { # $1 = success|failed
+    local outcome="$1"
+    local record_file="$TARGET_HOME/.local/state/kox/pika-missing-optional.txt"
+    local record_dir
+    record_dir="$(dirname -- "$record_file")"
+    mkdir -p -- "$record_dir" 2>/dev/null || return 0
+    local tmp=""
+    if ! tmp="$(mktemp "$record_dir/.pika-missing.XXXXXX" 2>/dev/null)"; then
+        return 0
+    fi
+    if [[ -r "$record_file" ]]; then
+        grep -v '^adw-gtk-theme' "$record_file" > "$tmp" || true
+    fi
+    if [[ "$outcome" == "failed" ]]; then
+        printf '%s\n' 'adw-gtk-theme (apt unavailable; git fallback failed)' >> "$tmp" || true
+    fi
+    if ! mv -f -- "$tmp" "$record_file" 2>/dev/null; then
+        rm -f -- "$tmp" 2>/dev/null || true
+    fi
+}
+
+install_pika_adw_gtk3_fallback() {
+    # Verified (Phase 8 F4): neither adw-gtk3-theme nor adw-gtk-theme exists in
+    # Debian Sid, so apt can never satisfy this row there. Fall back to a
+    # shallow clone of upstream lassekongo83/adw-gtk3, copying its theme dirs
+    # (those containing index.theme) user-level into ~/.local/share/themes.
+    # No gsettings changes. Clone/copy failure warns, records, and continues:
+    # a missing GTK theme must never fail the whole install.
+    step "ADW GTK3 theme on PikaOS (fallback)"
+
+    local themes_root="$TARGET_HOME/.local/share/themes"
+    if [[ -d "$themes_root/adw-gtk3" || -d "$themes_root/adw-gtk3-dark" ]]; then
+        info "ADW GTK3 theme already present in $themes_root; skipping clone."
+        pika_record_adw_outcome success
+        return 0
+    fi
+
+    if pika_pkg_available adw-gtk3-theme || pika_pkg_available adw-gtk-theme; then
+        info "ADW GTK theme is available via apt; using the apt package (no clone)."
+        pika_record_adw_outcome success
+        return 0
+    fi
+
+    info "Neither adw-gtk3-theme nor adw-gtk-theme is available via apt; falling back to a shallow clone of lassekongo83/adw-gtk3."
+
+    local clone_root=""
+    if ! clone_root="$(mktemp -d "${TMPDIR:-/tmp}/kox-adw-gtk3.XXXXXX")"; then
+        warn "Could not create a staging directory for the adw-gtk3 clone; skipping the fallback."
+        pika_record_adw_outcome failed
+        return 0
+    fi
+    local clone_dir="$clone_root/adw-gtk3"
+    if ! git clone --depth 1 https://github.com/lassekongo83/adw-gtk3 "$clone_dir"; then
+        warn "Cloning adw-gtk3 failed (network?); skipping the ADW theme fallback."
+        pika_record_adw_outcome failed
+        rm -rf -- "$clone_root"
+        return 0
+    fi
+    if ! mkdir -p -- "$themes_root"; then
+        warn "Could not create $themes_root; skipping the ADW theme fallback."
+        pika_record_adw_outcome failed
+        rm -rf -- "$clone_root"
+        return 0
+    fi
+
+    local copied=0
+    local entry name
+    for entry in "$clone_dir"/*; do
+        if [[ ! -d "$entry" || ! -f "$entry/index.theme" ]]; then
+            continue
+        fi
+        name="$(basename -- "$entry")"
+        if cp -a -- "$entry" "$themes_root/$name"; then
+            copied=$((copied + 1))
+        else
+            warn "Could not copy $name into $themes_root."
+        fi
+    done
+    rm -rf -- "$clone_root"
+
+    if (( copied == 0 )); then
+        warn "adw-gtk3 clone contained no theme directories (index.theme); skipping fallback."
+        pika_record_adw_outcome failed
+        return 0
+    fi
+    ok "ADW GTK3 theme installed into $themes_root ($copied theme dir(s), user-level; no gsettings changes)."
+    pika_record_adw_outcome success
+}
+
 install_packages_pika() {
     step "Installing the K.OX stack (PikaOS/Debian)"
 
@@ -1007,6 +1099,7 @@ install_packages_pika() {
 
     install_quickshell_pika
     install_pika_nerd_font
+    install_pika_adw_gtk3_fallback
 
     # Same verification spirit as the Arch path, with apt advice. Quickshell
     # is reported by its decision tree above, so it is not re-warned here.

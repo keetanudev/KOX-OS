@@ -107,6 +107,7 @@ assert_row wget "wget" "seed: wget -> wget"
 assert_row papirus-icon-theme "papirus-icon-theme" "seed: papirus-icon-theme -> same"
 assert_row noto-fonts-emoji "fonts-noto-color-emoji" "seed: noto-fonts-emoji -> fonts-noto-color-emoji"
 assert_row ttf-jetbrains-mono-nerd "fonts-jetbrains-mono" "seed: ttf-jetbrains-mono-nerd -> fonts-jetbrains-mono"
+assert_row adw-gtk-theme "adw-gtk3-theme" "F4: adw-gtk-theme row maps to adw-gtk3-theme (apt candidate name)"
 
 printf '%s\n' 'test_pkgmap: verify-on-target notes'
 assert_note() { # <arch> <needle> <label>
@@ -119,6 +120,7 @@ assert_note() { # <arch> <needle> <label>
 for pkg in hyprland hyprlock hypridle hyprpaper xdg-desktop-portal-hyprland cliphist sddm; do
     assert_note "$pkg" "verify-on-target" "$pkg marked verify-on-target"
 done
+assert_note adw-gtk-theme "fallback-shallow-clone" "adw-gtk-theme note documents the git fallback (F4)"
 
 printf 'test_pkgmap: pass=%s fail=%s\n' "$PASS" "$FAIL"
 exit $(( FAIL > 0 ))
