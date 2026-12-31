@@ -1,5 +1,9 @@
-NAME="Pika"
-PRETTY_NAME="Pika"
+PRETTY_NAME="PikaOS 4"
+NAME="PikaOS"
+VERSION_ID="4"
+VERSION="4"
+VERSION_CODENAME=nest
 ID=pika
 ID_LIKE=debian
-HOME_URL="https://example.invalid/pika"
+DEBIAN_CODENAME=sid
+HOME_URL="https://pika-os.com/"

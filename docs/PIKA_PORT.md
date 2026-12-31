@@ -131,9 +131,12 @@ git clone -b pika-port https://github.com/keetanudev/KOX-OS.git ~/KOX-OS
 cd ~/KOX-OS
 
 # 1. Ground truth about the target (paste back into the port thread):
+bash scripts/pika-evidence.sh               # writes ~/kox-pika-evidence.txt (read-only, no sudo)
+cat ~/kox-pika-evidence.txt                 # then paste this file back
 cat /etc/os-release
 command -v pikman apt-get apt-cache systemctl
 pikman upgrade --help 2>&1 | head -40        # does it advertise -y/--yes/--assume-yes?
+pikman --flatpak update --help 2>&1 | head -40
 
 # 2. Theoretical harness (no sudo, no network, stubs only):
 bash tests/pika/run_all.sh                  # expect RESULT: PASS (shellcheck may skip)
@@ -225,8 +228,12 @@ Changes:
   loudly skips Flatpak (no pikman).
 - **F7 (shellcheck):** not installed on the dev host; `tests/pika/run_all.sh` reports
   the skip honestly. No blanket disables were added.
-- **F8 (evidence):** `scripts/pika-evidence.sh` is a read-only, sudo-free collector;
-  see its `--help`/header and the on-hardware section below.
+- **F8 (evidence):** `scripts/pika-evidence.sh` is a read-only, sudo-free collector
+  that writes `~/kox-pika-evidence.txt` (override with `KOX_PIKA_EVIDENCE_OUT`); it
+  records os-release, pikman version + upgrade/flatpak help, apt-cache policy for the
+  16 named packages, system + user unit-file listings, and Nerd-font matches, then
+  prints a summary. Verified under stubs (`test_evidence.sh`, 39 checks) and against
+  the dev host's real read-only tooling with output redirected to `/tmp`.
 
 ### Upstream source facts (cited; re-checked from this environment where noted)
 
