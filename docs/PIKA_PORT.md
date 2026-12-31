@@ -185,25 +185,117 @@ To restore pre-KOX Pika configuration afterwards, copy back from the newest
 whole-tree `~/.config-backup-<epoch>/` backup from the same run, then re-run the
 Pika-default restore for your session.
 
+## Phase 8 pre-flight addendum (F1–F9)
+
+Locked answers applied (no re-approval needed):
+
+- **Q1:** keep the apt-get fallback when pikman is absent (loud notice + recorded).
+- **Q3:** primary detection is a `pika` token in `ID`/`ID_LIKE`; the Debian+pikman
+  heuristic is the fallback. `lib/distro.sh` already orders it this way (artix marker →
+  pika token → debian+pikman → artix/arch).
+- **Q4:** package-sets GUI stays pacman-only this phase, now **guarded on Pika**.
+- **Q6:** sddm stays `skip`; papirus stays `optional`.
+- **Q8:** Quickshell apt branch expected to win (Sid `0.3.2-1`); source/skip remain fallbacks.
+- **Q9:** full doctor matrix stays deferred until hardware evidence.
+- **Q10:** firefox (not `-esr`), cliphist, `gir1.2-gtklayershell-0.1` confirmed in Sid.
+
+Changes:
+
+- **F1 (no sudo for pikman):** `kox update` runs bare `pikman upgrade [flag]`; sudo
+  remains on the apt-get fallback and all arch/artix paths. Rationale (Pika wiki):
+  pikman self-authenticates and sudo should not wrap it.
+- **F2 (fonts):** audit found only `JetBrainsMono Nerd Font` references (9 files),
+  zero Symbols-only families, so no `NerdFontsSymbolsOnly` fetch is added.
+- **F3 (cache):** cache line is now three fields
+  `"<distro> <mtime> <pikman-present:0|1>"`; any component change or old/garbage
+  format re-detects.
+- **F4 (ADW theme):** both `adw-gtk3-theme` and `adw-gtk-theme` are absent from Debian
+  Sid (Madison empty). Map row targets `adw-gtk3-theme`; the installer shallow-clones
+  `https://github.com/lassekongo83/adw-gtk3` into `~/.local/share/themes` (no gsettings),
+  warns/records on failure.
+- **F5 (guard + facts):** `kox-install-set` exits 1 with
+  `not ported to Pika yet ...` before any pacman call on Pika
+  (`KOX_DISTRO_OVERRIDE=pika`, pika os-release token, or debian+pikman). **Known
+  limitation:** the package-sets GUI and `.local/share/kox/package-sets/*` remain
+  pacman-only (Arch/Artix); an apt/pikman port is deferred. Covered by
+  `tests/pika/test_package_sets_guard.sh`.
+- **F6 (Flatpak):** after the pikman upgrade, bare
+  `pikman --flatpak update [flag]` runs (Flatpak uses `update`, not `upgrade`); its
+  failure only warns and the dotfiles pull still proceeds. The apt-get fallback path
+  loudly skips Flatpak (no pikman).
+- **F7 (shellcheck):** not installed on the dev host; `tests/pika/run_all.sh` reports
+  the skip honestly. No blanket disables were added.
+- **F8 (evidence):** `scripts/pika-evidence.sh` is a read-only, sudo-free collector;
+  see its `--help`/header and the on-hardware section below.
+
+### Upstream source facts (cited; re-checked from this environment where noted)
+
+PikaOS 4 identity — the issue quotes the real `/etc/os-release`:
+
+```text
+PRETTY_NAME="PikaOS 4"
+NAME="PikaOS"
+VERSION_ID="4"
+VERSION_CODENAME=nest
+ID=pika
+ID_LIKE=debian
+DEBIAN_CODENAME=sid
+```
+
+Source: https://github.com/AvengeMedia/DankMaterialShell/issues/2772 (the repo now
+redirects to https://github.com/duxlabs-dev/dux-shell/issues/2772; fetched 2026-12-31,
+content confirmed). This validates the primary `ID=pika` detector.
+
+Debian Sid package facts re-queried via the plain Madison text API
+(`https://qa.debian.org/madison.php?package=<name>&text=on`, 2026-12-31;
+`packages.debian.org` itself was behind a JS challenge for the agent fetch):
+
+| Package | Sid version returned |
+|---|---|
+| `quickshell` | `0.3.2-1` (also forky; trixie-backports `0.3.0-1~bpo13+1`) |
+| `cliphist` | `0.5.0-1` |
+| `gir1.2-gtklayershell-0.1` | `0.10.1-1` |
+| `firefox` | `162.0.2-1` (amd64/arm64/i386/…; `162.0-1` armhf) |
+| `fastfetch` | `2.71.0+dfsg-1` |
+| `wf-recorder` | `0.6.0-1.1` |
+| `xdg-desktop-portal-hyprland` | `1.5.0-2` |
+| `adw-gtk3-theme` | **no package** (empty Madison result) |
+| `adw-gtk-theme` | **no package** (empty Madison result) |
+
+Pikman no-sudo + Flatpak-separate behaviour is per the Pika wiki
+https://wiki.pika-os.com/en/custom-utils-wiki/pikman-manager-cli (the agent's fetch
+returned no body, so this remains a human-supplied/locked source fact; confirm the
+exact flags on hardware with `pikman upgrade --help` and `pikman --flatpak update --help`).
+
 ## Open questions (need ved / hardware answers)
 
-1. **pikman absent on a pika-detected system:** update falls back to apt-get
-   (`update && full-upgrade -y`) with a notice. Intended, or should it hard-fail?
-2. **pikman on hardware:** exact `pikman upgrade --help` flags? Does `pikman upgrade`
-   also update Flatpaks (currently no flatpak step exists)?
-3. **Pika os-release ID:** `pika`, `pikaos`, something else? (Name-match + pikman
-   heuristic cover all three; confirm with `cat /etc/os-release`.)
-4. **`kox-install-set` / package-sets** still assume pacman. Port that GUI to
-   apt/pikman as a follow-up, or leave Arch-only with a clear distro guard?
-5. **Cache limitation:** distro cache keys on os-release mtime only. Acceptable, or
-   should pikman presence join the key (e.g. clear cache when pikman appears)?
-6. **sddm/papirus intent:** sddm is mapped-but-skipped (KOX today uses TTY1 autologin);
-   papirus is optional-auto-install. Confirm both against Pika's session defaults.
-7. **`ttf-nerd-fonts-symbols`** is optional/unmapped (warns, recorded). Is the
-   JetBrainsMono Nerd download enough glyph coverage, or is a Debian symbols font needed?
-8. **Quickshell source path:** if apt has no candidate on target, do the listed build
-   deps + `quickshells/quickshell` CMake flow build cleanly? (Currently UNVERIFIED.)
-9. **Full Pika doctor matrix (deferred):** which of the 20 `tests/check.sh` rows need
-   Pika variants (services, portals, fonts, missing-optional record, …) and in which phase?
-10. **Unconfirmed Debian names to eyeball in step 4:** `gir1.2-gtklayershell-0.1`,
-    `adw-gtk-theme`, `firefox` (vs `-esr`), `cliphist`, `hyprpicker`, `wf-recorder`.
+> Phase 8 status: Q1/Q3/Q4/Q6/Q8/Q9/Q10 are **locked** (see addendum). Q2 and Q5 are
+> partly resolved by F6/F3; remaining hardware unknowns are renumbered at the end.
+
+1. ~~pikman absent fallback?~~ **LOCKED Q1:** keep apt-get fallback with loud notice.
+2. **pikman on hardware (still open):** exact `pikman upgrade --help` and
+   `pikman --flatpak update --help` flags? F1/F6 assume self-auth + bare invocation and
+   probe flags; Flatpak step now exists (F6) but its real output is UNVERIFIED.
+3. ~~Pika os-release ID?~~ **LOCKED Q3:** `ID=pika`, codename `nest`, `ID_LIKE=debian`,
+   `DEBIAN_CODENAME=sid` (source-confirmed via issue #2772).
+4. ~~package-sets guard?~~ **LOCKED Q4:** guard added (F5); full apt/pikman port deferred.
+5. ~~cache pikman component?~~ **DONE F3:** cache now includes `pikman-present`.
+6. ~~sddm/papirus?~~ **LOCKED Q6:** sddm skip, papirus optional.
+7. **Symbols font (resolved by F2 audit):** no config references Symbols-only families;
+   JetBrainsMono Nerd alone is referenced. Re-open only if a glyph shows as a box on hardware.
+8. **Quickshell source path (still open):** apt `0.3.2-1` expected to win; if the source
+   fallback is ever needed, verify the build deps + `quickshells/quickshell` CMake flow.
+9. **Full Pika doctor matrix (deferred, LOCKED Q9):** author Pika variants only after
+   hardware evidence (services, portals, fonts, missing-optional record, flatpak state).
+10. ~~Debian names?~~ **LOCKED Q10 + Madison-confirmed:** firefox (not -esr), cliphist
+    `0.5.0-1`, `gir1.2-gtklayershell-0.1` `0.10.1-1`; `hyprpicker` still worth an
+    `apt-cache policy` eyeball on target.
+11. **NEW (Phase 8):** does `pikman --flatpak update` exist with that exact argv on the
+    shipped pikman version, and does it self-authenticate without sudo? (Wiki says yes;
+    UNVERIFIED on hardware.)
+12. **NEW (Phase 8):** ADW git fallback theme dir layout after clone — does upstream
+    still ship `adw-gtk3/` + `adw-gtk3-dark/` with `index.theme` at the repo root? The
+    installer copies every root dir containing `index.theme`, so layout drift degrades
+    to a warn rather than failing, but confirm on target.
+13. **NEW (Phase 8):** real `apt-cache policy` output for the full core list and the
+    F8 evidence file — paste `~/kox-pika-evidence.txt` back after the first hardware run.

@@ -17,6 +17,12 @@
 #
 # Seams (fixtures): KOX_PACKAGE_SETS_DIR, KOX_MENU_DATA_DIR (via
 # kox-menu), KOX_RUNTIME_DIR (log/state root). Dispatch via PATH (C21).
+#
+# Phase 8 F5 (locked Q4): package sets stay pacman-only on Arch/Artix. On Pika
+# (KOX_DISTRO_OVERRIDE=pika, a pika token in os-release ID/ID_LIKE, or a
+# Debian-family release with pikman present) install refuses cleanly with a
+# "not ported to Pika yet" message instead of running pacman. KOX_OS_RELEASE /
+# KOX_ARTIX_RELEASE override the marker paths for fixtures.
 set -u
 
 SETS_DIR="${KOX_PACKAGE_SETS_DIR:-$HOME/.local/share/kox/package-sets}"
@@ -78,7 +84,49 @@ cmd_preview() {
     cmd_install "$id"
 }
 
+kox_install_set_is_pika() {
+    if [[ "${KOX_DISTRO_OVERRIDE:-}" == "pika" ]]; then
+        return 0
+    fi
+    local os_release="${KOX_OS_RELEASE:-/etc/os-release}"
+    local artix_release="${KOX_ARTIX_RELEASE:-/etc/artix-release}"
+    if [[ -e "$artix_release" ]]; then
+        return 1
+    fi
+    [[ -r "$os_release" ]] || return 1
+    local id="" like="" line
+    while IFS= read -r line; do
+        case "$line" in
+            ID=*) id="${line#ID=}" ;;
+            ID_LIKE=*) like="${line#ID_LIKE=}" ;;
+        esac
+    done < "$os_release"
+    id="${id//\"/}"
+    like="${like//\"/}"
+    id="$(printf '%s' "$id" | tr '[:upper:]' '[:lower:]')"
+    like="$(printf '%s' "$like" | tr '[:upper:]' '[:lower:]')"
+    case "$id $like" in
+        *pika*) return 0 ;;
+    esac
+    case " $id $like " in
+        *" debian "*)
+            if command -v pikman >/dev/null 2>&1; then
+                return 0
+            fi
+            ;;
+    esac
+    return 1
+}
+
 cmd_install() {
+    # F5/Q4 guard: pacman package sets are not ported to Pika. Refuse before
+    # any pacman probe or terminal spawn; preview reaches this same gate via
+    # its Install entry, and preview itself never invokes pacman.
+    if kox_install_set_is_pika; then
+        printf 'kox-install-set: not ported to Pika yet -- package sets are pacman-only (Arch/Artix). On Pika, install packages manually with apt-get/pikman.\n' >&2
+        return 1
+    fi
+
     # M2/C20: the visible terminal is the confirm+progress surface.
     # No kox-confirm, no askpass, no --noconfirm, no detached worker:
     # sudo+pacman prompt interactively inside the terminal window,
