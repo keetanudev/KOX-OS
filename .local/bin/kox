@@ -13,11 +13,56 @@ VERSION="0.1.0"
 KOX_REPO="${KOX_REPO:-$HOME/KOX-OS}"
 HYPRIDLE_CONF="${XDG_CONFIG_HOME:-$HOME/.config}/hypr/hypridle.conf"
 
-# One tree, two lines: `main` is Artix/OpenRC, `arch-port` is Arch/CachyOS
-# with systemd. `kox update` must pull the branch that matches the running
-# distro; pulling the other one would deploy the wrong service model.
-KOX_BRANCH_ARTIX="main"
-KOX_BRANCH_ARCH="arch-port"
+# Branch lines: `main` is Artix/OpenRC, `arch-port` is Arch/CachyOS/systemd,
+# and `pika-port` is PikaOS (Debian Sid)/systemd. `kox update` pulls the
+# branch matching the running distro. Detection + the distro->branch map live
+# in lib/distro.sh (kox_detect_distro / kox_update_branch); the loader below
+# finds that library in a checkout, in KOX_REPO, or via KOX_DISTRO_LIB.
+kox_load_distro_lib() {
+    local self_dir candidate
+    if [[ -n "${KOX_DISTRO_LIB:-}" && -r "$KOX_DISTRO_LIB" ]]; then
+        # shellcheck source=/dev/null
+        . "$KOX_DISTRO_LIB"
+        return 0
+    fi
+    self_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" 2>/dev/null && pwd)"
+    for candidate in \
+        "$self_dir/../../lib/distro.sh" \
+        "${KOX_REPO:-$HOME/KOX-OS}/lib/distro.sh" \
+        "$HOME/KOX-OS/lib/distro.sh"; do
+        if [[ -r "$candidate" ]]; then
+            # shellcheck source=/dev/null
+            . "$candidate"
+            return 0
+        fi
+    done
+    return 1
+}
+
+if ! kox_load_distro_lib; then
+    # Defensive fallback for a partially copied deploy where lib/distro.sh is
+    # missing. Preserves the legacy Artix/Arch behavior and NEVER guesses apt
+    # for an unknown distro (so a missing library cannot cause an apt run).
+    kox_detect_distro() {
+        if [[ -e /etc/artix-release ]]; then printf 'artix\n'; return 0; fi
+        [[ -r /etc/os-release ]] || { printf 'unsupported\n'; return 0; }
+        local d
+        d=$( . /etc/os-release 2>/dev/null; case "${ID:-} ${ID_LIKE:-}" in
+            *artix*) printf 'artix' ;; *arch*|*cachyos*) printf 'arch' ;; *) printf 'unsupported' ;;
+        esac ) || d=unsupported
+        printf '%s\n' "$d"
+    }
+    kox_update_branch() {
+        case "${1:-$(kox_detect_distro)}" in
+            pika) printf 'pika-port\n' ;; arch) printf 'arch-port\n' ;; artix) printf 'main\n' ;;
+            *) return 1 ;;
+        esac
+    }
+fi
+
+# Set to 1 by `kox update --dry-run` or KOX_UPDATE_DRY_RUN=1. The planning
+# helpers below read it; it is a global because the helpers are top-level.
+UPDATE_DRY_RUN=0
 
 # --- presentation ----------------------------------------------------------
 # Color on a TTY only. KOX_COLOR=always forces it (screenshots, logs);
@@ -37,10 +82,11 @@ if (( use_color )); then
     RESET=$'\033[0m'
     RED=$'\033[91m'
     GREEN=$'\033[92m'
+    YELLOW=$'\033[93m'
     CYAN=$'\033[96m'
     WHITE=$'\033[97m'
 else
-    BOLD='' DIM='' RESET='' RED='' GREEN='' CYAN='' WHITE=''
+    BOLD='' DIM='' RESET='' RED='' GREEN='' YELLOW='' CYAN='' WHITE=''
 fi
 
 hr() {
@@ -88,30 +134,8 @@ init_system() {
     fi
 }
 
-# --- distribution detection ------------------------------------------------
-# Mirrors install.sh's detect_platform: Artix ships /etc/artix-release, while
-# Arch and CachyOS are identified through /etc/os-release. CachyOS sets
-# ID=cachyos with ID_LIKE=arch, so both fields are matched defensively.
-# Prints "artix" or "arch"; returns non-zero for anything else.
-detect_distro() {
-    if [[ -e /etc/artix-release ]]; then
-        printf 'artix\n'
-        return 0
-    fi
-    [[ -r /etc/os-release ]] || return 1
-
-    local distro
-    distro=$(
-        # shellcheck disable=SC1091
-        . /etc/os-release 2>/dev/null || exit 1
-        case "${ID:-} ${ID_LIKE:-}" in
-            *artix*) printf 'artix\n' ;;
-            *arch*|*cachyos*) printf 'arch\n' ;;
-            *) exit 1 ;;
-        esac
-    ) || return 1
-    printf '%s\n' "$distro"
-}
+# Distribution detection is provided by lib/distro.sh (kox_detect_distro),
+# loaded near the top; the emergency fallback there preserves artix/arch.
 
 check_pipewire() {
     if [[ "$(init_system)" == systemd ]]; then
@@ -565,9 +589,125 @@ verify_animations() {
     return 1
 }
 
+# --- update dry-run planning + package-manager dispatch -------------------
+# Print one planned command with the mandated [dry-run] prefix. Arguments are
+# joined with spaces; the golden/plan tests normalize the repo path and strip
+# the prefix, so the readable join (not shell %q quoting) is intentional.
+kox_plan_line() {
+    printf '  %s[dry-run]%s' "$CYAN" "$RESET"
+    printf ' %s' "$@"
+    printf '\n'
+}
+
+# Run a state-changing command, or only print it under --dry-run. In dry-run
+# this returns 0 without executing, so callers' `if ! kox_step ...` branches
+# do not fire. Read-only probes (pikman --help) are NOT routed here: they are
+# inspection and may run even in dry-run to render an accurate plan.
+kox_step() {
+    if (( UPDATE_DRY_RUN )); then
+        kox_plan_line "$@"
+        return 0
+    fi
+    "$@"
+}
+
+# Echo the first supported non-interactive flag for `pikman upgrade`, in the
+# priority order named by the spec (-y, --yes, --assume-yes); empty when the
+# help text advertises none. The token boundary keeps `-y` from matching the
+# `-y` inside `--yes`.
+kox_pikman_upgrade_flag() {
+    local help flag
+    command -v pikman >/dev/null 2>&1 || { printf '\n'; return 0; }
+    help="$(pikman upgrade --help 2>&1 || true)"
+    [[ -n $help ]] || { printf '\n'; return 0; }
+    for flag in -y --yes --assume-yes; do
+        if printf '%s\n' "$help" |
+            grep -qE "(^|[^A-Za-z0-9_-])${flag}([^A-Za-z0-9_-]|$)"; then
+            printf '%s\n' "$flag"
+            return 0
+        fi
+    done
+    printf '\n'
+}
+
+# Perform (or plan, in dry-run) the system package upgrade for the detected
+# distro. Arch/Artix keep the exact pre-refactor pacman argv. Pika prefers
+# pikman (flag probed from its --help) and falls back to apt-get only when
+# pikman is absent. Returns non-zero when a real upgrade fails.
+kox_update_packages() {
+    local distro=$1
+    local flag help
+
+    case $distro in
+        arch|artix)
+            # Byte-identical to the pre-refactor command (audit §2).
+            if ! kox_step sudo pacman -Syu --noconfirm; then
+                printf '\n  %skox:%s system update failed; dotfiles not updated.\n' \
+                    "$RED" "$RESET" >&2
+                return 1
+            fi
+            return 0
+            ;;
+        pika)
+            if command -v pikman >/dev/null 2>&1; then
+                flag="$(kox_pikman_upgrade_flag)"
+                if [[ -n $flag ]]; then
+                    if ! kox_step sudo pikman upgrade "$flag"; then
+                        printf '\n  %skox:%s pikman upgrade failed; dotfiles not updated.\n' \
+                            "$RED" "$RESET" >&2
+                        return 1
+                    fi
+                else
+                    printf '  %snotice:%s pikman upgrade advertises no -y/--yes/--assume-yes flag; it may prompt interactively (flag support is UNVERIFIED).\n' \
+                        "$YELLOW" "$RESET"
+                    if ! kox_step sudo pikman upgrade; then
+                        printf '\n  %skox:%s pikman upgrade failed; dotfiles not updated.\n' \
+                            "$RED" "$RESET" >&2
+                        return 1
+                    fi
+                fi
+            else
+                # Detected Pika but pikman is missing. apt-get is used for the
+                # fallback (deterministic -y). Recorded as open question Q1.
+                printf '  %snotice:%s pikman not found on this Pika system; falling back to apt-get update + full-upgrade -y.\n' \
+                    "$YELLOW" "$RESET"
+                if (( UPDATE_DRY_RUN )); then
+                    kox_plan_line sudo apt-get update
+                    kox_plan_line sudo apt-get full-upgrade -y
+                else
+                    if ! sudo apt-get update; then
+                        printf '\n  %skox:%s apt-get update failed; dotfiles not updated.\n' \
+                            "$RED" "$RESET" >&2
+                        return 1
+                    fi
+                    if ! sudo apt-get full-upgrade -y; then
+                        printf '\n  %skox:%s apt-get full-upgrade failed; dotfiles not updated.\n' \
+                            "$RED" "$RESET" >&2
+                        return 1
+                    fi
+                fi
+            fi
+            return 0
+            ;;
+        *)
+            # Defensive: cmd_update rejects unsupported distros before here.
+            printf '\n  %skox:%s no package upgrade path for distro: %s.\n' \
+                "$RED" "$RESET" "$distro" >&2
+            return 1
+            ;;
+    esac
+}
+
 cmd_update() {
     local repo=$KOX_REPO
-    local distro branch dirty
+    local distro branch dirty arg
+
+    # --dry-run / KOX_UPDATE_DRY_RUN=1: print the plan, change nothing.
+    UPDATE_DRY_RUN=0
+    for arg in "$@"; do
+        [[ $arg == "--dry-run" ]] && UPDATE_DRY_RUN=1
+    done
+    [[ ${KOX_UPDATE_DRY_RUN:-} == "1" ]] && UPDATE_DRY_RUN=1
 
     # Validate the whole update path before touching the system: a package
     # update followed by a failed pull would leave the machine half-updated.
@@ -576,16 +716,9 @@ cmd_update() {
             "$RED" "$RESET" >&2
         return 1
     fi
-    if ! command -v sudo >/dev/null 2>&1; then
-        printf '\n  %skox:%s sudo is required for updates.\n' \
-            "$RED" "$RESET" >&2
-        return 1
-    fi
-    if ! command -v pacman >/dev/null 2>&1; then
-        printf '\n  %skox:%s pacman is required for updates.\n' \
-            "$RED" "$RESET" >&2
-        return 1
-    fi
+    # sudo and a distro package manager are required for a REAL update, but
+    # not to render a --dry-run plan. The package-manager check is distro-aware
+    # and runs after detection below (Pika has no pacman).
     if [[ ! -d "$repo/.git" ]]; then
         printf '\n  %skox:%s dotfiles repo not found: %s\n' \
             "$RED" "$RESET" "$repo" >&2
@@ -597,31 +730,72 @@ cmd_update() {
         return 1
     fi
 
-    # Pick the branch from the running distro before touching the system or
-    # the repository. Pulling the wrong line would deploy OpenRC units on
-    # systemd (or the reverse), so an unknown distro aborts here — with no
-    # packages installed and nothing pulled.
-    if ! distro=$(detect_distro); then
-        printf '\n  %skox:%s could not detect the distribution.\n' \
-            "$RED" "$RESET" >&2
-        printf '  Expected /etc/artix-release (Artix) or an Arch/CachyOS\n' >&2
-        printf '  ID/ID_LIKE in /etc/os-release. Nothing was changed.\n' >&2
-        return 1
-    fi
+    # Detect via the shared, cache-backed lib before requiring a package
+    # manager or touching the repository. Pulling the wrong line would deploy
+    # OpenRC units on systemd (or the reverse), so an unknown distro aborts
+    # here — with no packages installed and nothing pulled — and NEVER falls
+    # through to apt on an unknown distribution.
+    distro="$(kox_detect_distro 2>/dev/null || true)"
     case $distro in
-        artix) branch=$KOX_BRANCH_ARTIX ;;
-        arch) branch=$KOX_BRANCH_ARCH ;;
+        pika|arch|artix) ;;
+        "")
+            printf '\n  %skox:%s could not detect the distribution.\n' \
+                "$RED" "$RESET" >&2
+            printf '  Expected /etc/artix-release, or a supported ID/ID_LIKE\n' >&2
+            printf '  in /etc/os-release (pika/arch/artix). Nothing was changed.\n' >&2
+            return 1
+            ;;
         *)
             printf '\n  %skox:%s unsupported distribution: %s. Nothing was changed.\n' \
                 "$RED" "$RESET" "$distro" >&2
             return 1
             ;;
     esac
+    if ! branch="$(kox_update_branch "$distro")" || [[ -z $branch ]]; then
+        printf '\n  %skox:%s no update branch mapped for distribution: %s.\n' \
+            "$RED" "$RESET" "$distro" >&2
+        return 1
+    fi
+
+    # Real-run privilege + package-manager preflight. Dry-run only prints the
+    # plan, so it must not hard-fail on a missing binary (the planner still
+    # chooses the correct fallback, e.g. pikman absent -> apt-get).
+    if (( ! UPDATE_DRY_RUN )); then
+        if ! command -v sudo >/dev/null 2>&1; then
+            printf '\n  %skox:%s sudo is required for updates.\n' \
+                "$RED" "$RESET" >&2
+            return 1
+        fi
+        case $distro in
+            arch|artix)
+                if ! command -v pacman >/dev/null 2>&1; then
+                    printf '\n  %skox:%s pacman is required for updates on %s.\n' \
+                        "$RED" "$RESET" "$distro" >&2
+                    return 1
+                fi
+                ;;
+            pika)
+                if ! command -v pikman >/dev/null 2>&1 &&
+                    ! command -v apt-get >/dev/null 2>&1; then
+                    printf '\n  %skox:%s on Pika either pikman or apt-get is required.\n' \
+                        "$RED" "$RESET" >&2
+                    return 1
+                fi
+                ;;
+        esac
+    fi
 
     # `status --porcelain` covers staged, unstaged and untracked files. The
     # checkout would either refuse or silently carry changes across branches,
     # so stop before the pull to protect uncommitted work.
-    dirty=$(git -C "$repo" status --porcelain 2>/dev/null) || dirty=""
+    if (( UPDATE_DRY_RUN )); then
+        # Print the read-only guard as part of the plan; do not execute it.
+        # A preview assumes a clean tree (the real run enforces the guard).
+        kox_plan_line git -C "$repo" status --porcelain
+        dirty=""
+    else
+        dirty=$(git -C "$repo" status --porcelain 2>/dev/null) || dirty=""
+    fi
     if [[ -n $dirty ]]; then
         printf '\n  %skox:%s local changes in %s.\n' \
             "$RED" "$RESET" "$repo" >&2
@@ -631,52 +805,70 @@ cmd_update() {
     fi
 
     printf '\n  %sUpdating System Packages...%s\n' "$BOLD$CYAN" "$RESET"
-    if ! sudo pacman -Syu --noconfirm; then
-        printf '\n  %skox:%s system update failed; dotfiles not updated.\n' \
-            "$RED" "$RESET" >&2
+    if ! kox_update_packages "$distro"; then
         return 1
     fi
 
     printf '\n  %sUpdating K.OX Dotfiles (%s)...%s\n' \
         "$BOLD$CYAN" "$branch" "$RESET"
-    # A fresh clone of `main` has no local arch-port, so create it from the
-    # remote on first use. Existing branches are switched to untouched.
-    if git -C "$repo" show-ref --verify --quiet "refs/heads/$branch"; then
-        if ! git -C "$repo" checkout "$branch"; then
-            printf '\n  %skox:%s could not check out %s.\n' \
-                "$RED" "$RESET" "$branch" >&2
-            return 1
-        fi
+    if (( UPDATE_DRY_RUN )); then
+        # Preview the common path (branch already exists locally): the
+        # read-only show-ref probe, the checkout, then the mandated
+        # ff-only pull. A fresh clone additionally runs fetch + checkout -b
+        # in a real run (see else branch); that conditional cannot be chosen
+        # without executing show-ref, so the preview shows the steady-state
+        # sequence that matches the pre-refactor golden trace.
+        kox_plan_line git -C "$repo" show-ref --verify --quiet "refs/heads/$branch"
+        kox_plan_line git -C "$repo" checkout "$branch"
+        kox_plan_line git -C "$repo" pull --ff-only origin "$branch"
     else
-        if ! git -C "$repo" fetch origin "$branch" ||
-            ! git -C "$repo" checkout -b "$branch" --track "origin/$branch"; then
-            printf '\n  %skox:%s could not create local branch %s from origin.\n' \
-                "$RED" "$RESET" "$branch" >&2
+        # A fresh clone of `main` has no local arch-port, so create it from the
+        # remote on first use. Existing branches are switched to untouched.
+        if git -C "$repo" show-ref --verify --quiet "refs/heads/$branch"; then
+            if ! git -C "$repo" checkout "$branch"; then
+                printf '\n  %skox:%s could not check out %s.\n' \
+                    "$RED" "$RESET" "$branch" >&2
+                return 1
+            fi
+        else
+            if ! git -C "$repo" fetch origin "$branch" ||
+                ! git -C "$repo" checkout -b "$branch" --track "origin/$branch"; then
+                printf '\n  %skox:%s could not create local branch %s from origin.\n' \
+                    "$RED" "$RESET" "$branch" >&2
+                return 1
+            fi
+        fi
+        # Pull failure aborts BEFORE install.sh (unchanged ordering).
+        if ! git -C "$repo" pull --ff-only origin "$branch"; then
+            printf '\n  %skox:%s dotfiles update failed.\n' \
+                "$RED" "$RESET" >&2
             return 1
         fi
-    fi
-    if ! git -C "$repo" pull --ff-only origin "$branch"; then
-        printf '\n  %skox:%s dotfiles update failed.\n' \
-            "$RED" "$RESET" >&2
-        return 1
     fi
 
     # Pulling only refreshes the repo; run the installer so ~/.config and
     # ~/.local/bin actually change. `bash` is deliberate: a bad mode bit in
     # the clone must not turn the update into a silent no-op.
     printf '\n  %sApplying the updated dotfiles...%s\n' "$BOLD$CYAN" "$RESET"
-    export KOX_ASSUME_DEFAULTS=1
-    if ! bash "$repo/install.sh"; then
-        printf '\n  %skox:%s dotfile deployment failed.\n' \
-            "$RED" "$RESET" >&2
-        return 1
-    fi
+    if (( UPDATE_DRY_RUN )); then
+        # `bash` is deliberate (a bad mode bit must not turn update into a
+        # silent no-op); the env var is exported only for the real run.
+        kox_plan_line bash "$repo/install.sh"
+    else
+        export KOX_ASSUME_DEFAULTS=1
+        if ! bash "$repo/install.sh"; then
+            printf '\n  %skox:%s dotfile deployment failed.\n' \
+                "$RED" "$RESET" >&2
+            return 1
+        fi
 
-    # Deployment succeeding only means the files are in place. Verify what
-    # the compositor is actually using before reporting success: a stale
-    # animation runtime is the difference between "deployed" and "visible".
-    # Advisory on purpose — the update itself completed.
-    verify_animations || true
+        # Deployment succeeding only means the files are in place. Verify what
+        # the compositor is actually using before reporting success: a stale
+        # animation runtime is the difference between "deployed" and "visible".
+        # Advisory on purpose — the update itself completed. Skipped in dry-run
+        # because it can invoke `hyprctl reload` (a state change).
+        verify_animations || true
+    fi
 
     # Do not exec here: the post-deploy check above would never run. The
     # running process keeps the old bytes; the next `kox` invocation reads
