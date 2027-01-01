@@ -81,18 +81,23 @@ mkdir -p "$STATE_DIR" "$CACHE"/themes
 # prefer-dark / prefer-light for gsettings + the settings.ini dark flag).
 # border is Hyprland's rgba(rrggbbaa) hex form (alpha LAST, e.g. 33ccffee);
 # looknfeel.lua wraps it verbatim. The wallpaper feeds step 5 + previews.
+# Phase 10 H5 (pika-port divergence): the seven entries whose Arch GTK themes
+# (Ant-Dracula/Nordic/Orchis/Materia/catppuccin-mocha/Tokyonight/Everforest)
+# are absent from Debian Sid now resolve their gtk field to adw-gtk3-dark,
+# which the F4 fallback installs. Theme identity here is accent + wallpaper +
+# border; the GTK leg intentionally converges on the installed theme.
 THEMES=(
   "cachy-dark|adw-gtk3-dark|7dcfffee|#7dcfff|$HOME/Pictures/Wallpapers/1.jpg|prefer-dark"
   "dracula|adw-gtk3-dark|bd93f9ee|#bd93f9|$HOME/Pictures/Wallpapers/2.jpg|prefer-dark"
   "emerald|adw-gtk3-dark|50fa7bee|#50fa7b|$HOME/Pictures/Wallpapers/3.jpg|prefer-dark"
   "arctic-light|adw-gtk3|3584e4ee|#3584e4|$HOME/Pictures/Wallpapers/4.jpg|prefer-light"
-  "ant-dracula|Ant-Dracula|ff79c6ee|#ff79c6|$HOME/Pictures/Wallpapers/5.jpg|prefer-dark"
-  "nordic|Nordic|88c0d0ee|#88c0d0|$HOME/Pictures/Wallpapers/6.jpg|prefer-dark"
-  "orchis|Orchis-dark|ffb86cee|#ffb86c|$HOME/Pictures/Wallpapers/7.jpg|prefer-dark"
-  "materia|Materia-dark|2ec4b6ee|#2ec4b6|$HOME/Pictures/Wallpapers/8.jpg|prefer-dark"
-  "catppuccin|catppuccin-mocha-mauve|cba6f7ee|#cba6f7|$HOME/Pictures/Wallpapers/1.jpg|prefer-dark"
-  "tokyonight|Tokyonight-Dark|7aa2f7ee|#7aa2f7|$HOME/Pictures/Wallpapers/6.jpg|prefer-dark"
-  "everforest|Everforest-Dark|a7c080ee|#a7c080|$HOME/Pictures/Wallpapers/8.jpg|prefer-dark"
+  "ant-dracula|adw-gtk3-dark|ff79c6ee|#ff79c6|$HOME/Pictures/Wallpapers/5.jpg|prefer-dark"
+  "nordic|adw-gtk3-dark|88c0d0ee|#88c0d0|$HOME/Pictures/Wallpapers/6.jpg|prefer-dark"
+  "orchis|adw-gtk3-dark|ffb86cee|#ffb86c|$HOME/Pictures/Wallpapers/7.jpg|prefer-dark"
+  "materia|adw-gtk3-dark|2ec4b6ee|#2ec4b6|$HOME/Pictures/Wallpapers/8.jpg|prefer-dark"
+  "catppuccin|adw-gtk3-dark|cba6f7ee|#cba6f7|$HOME/Pictures/Wallpapers/1.jpg|prefer-dark"
+  "tokyonight|adw-gtk3-dark|7aa2f7ee|#7aa2f7|$HOME/Pictures/Wallpapers/6.jpg|prefer-dark"
+  "everforest|adw-gtk3-dark|a7c080ee|#a7c080|$HOME/Pictures/Wallpapers/8.jpg|prefer-dark"
 )
 
 notify() { notify-send "Theme" "$1" 2>/dev/null || true; }

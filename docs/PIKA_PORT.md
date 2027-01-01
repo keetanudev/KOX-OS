@@ -234,6 +234,14 @@ Changes:
   16 named packages, system + user unit-file listings, and Nerd-font matches, then
   prints a summary. Verified under stubs (`test_evidence.sh`, 39 checks) and against
   the dev host's real read-only tooling with output redirected to `/tmp`.
+- **Phase 10 H5 (GTK theme):** no static `gtk-theme-name` setting ships in the pika
+  configs (`gtk-3.0/settings.ini` is written by the picker at apply time); the picker
+  default `cachy-dark` already resolves to `adw-gtk3-dark`. **Divergence (pika-port
+  only):** the seven kox-theme entries whose Arch GTK themes are absent from Sid
+  (Ant-Dracula/Nordic/Orchis/Materia/catppuccin-mocha/Tokyonight/Everforest) now also
+  resolve to `adw-gtk3-dark` (installed by the F4 fallback), keeping their accent,
+  wallpaper, and border identity. Arch/Artix theme tables untouched. Recorded as open
+  question: whether per-theme GTK identity should return if Sid gains those themes.
 
 ### Upstream source facts (cited; re-checked from this environment where noted)
 
