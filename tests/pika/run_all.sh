@@ -9,7 +9,7 @@ set -u
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)"
 FAIL=0
 
-for suite in test_detect test_update_dryrun test_pkgmap test_package_sets_guard test_evidence test_pika_config; do
+for suite in test_detect test_update_dryrun test_pkgmap test_pkgmap_verified test_package_sets_guard test_evidence test_pika_config; do
     printf '\n===== tests/pika/%s.sh =====\n' "$suite"
     if ! bash "$ROOT/tests/pika/$suite.sh"; then
         printf 'SUITE FAIL: %s\n' "$suite"
@@ -26,6 +26,7 @@ SYNTAX_FILES=(
     tests/pika/test_detect.sh
     tests/pika/test_update_dryrun.sh
     tests/pika/test_pkgmap.sh
+    tests/pika/test_pkgmap_verified.sh
     tests/pika/test_package_sets_guard.sh
     tests/pika/test_evidence.sh
     tests/pika/test_pika_config.sh
