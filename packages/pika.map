@@ -25,12 +25,12 @@ hyprland|hyprland|core|verify-on-target-pika-ships-hyprland
 hyprpaper|hyprpaper|core|verify-on-target
 hyprlock|hyprlock|core|verify-on-target
 hypridle|hypridle|core|verify-on-target
-xorg-xwayland|xorg-xwayland|core|same-name-debian-sid
+xorg-xwayland|xwayland|core|debian-name-sid-2-26.1.0-1-verified-2027-01-02-xwayland-binary-unchanged
 waybar|waybar|core|same
 foot|foot|core|same
 firefox|firefox|optional|same-debian-firefox-not-firefox-esr
 fuzzel|fuzzel|core|same
-mako|mako|core|same-notification-daemon
+mako|mako-notifier|core|debian-name-sid-1.11.0-2-verified-2027-01-02-usr-bin-mako-unchanged
 quickshell|quickshell|skip|handled-by-quickshell-decision-tree-verify-on-target
 python|python3|core|same-interpreter
 python-gobject|python3-gi|core|same
@@ -54,7 +54,7 @@ udiskie|udiskie|optional|same
 brightnessctl|brightnessctl|core|same
 dbus|dbus|core|same
 polkit|polkitd|core|debian-name-formerly-policykit-1
-polkit-gnome|polkit-gnome|core|same
+polkit-gnome|hyprpolkitagent|core|debian-name-sid-0.2.0-1-verified-2027-01-02-policykit-1-gnome-removed-from-sid-amd64-do-not-map
 xdg-desktop-portal|xdg-desktop-portal|core|same
 xdg-desktop-portal-gtk|xdg-desktop-portal-gtk|core|same
 xdg-desktop-portal-hyprland|xdg-desktop-portal-hyprland|core|verify-on-target
