@@ -863,11 +863,14 @@ pika_pkg_available() { # $1 = package -> 0 available (or uncheckable), 1 unavail
 
 install_pika_nerd_font() {
     step "Installing JetBrains Mono Nerd Font (Pika fallback)"
+    FONT_PATH="skip"
 
     if pika_pkg_available fonts-jetbrains-mono; then
         info "Ensuring fonts-jetbrains-mono via apt-get ..."
         if ! sudo apt-get install -y fonts-jetbrains-mono; then
             warn "Could not install fonts-jetbrains-mono via apt-get; continuing with the Nerd Font download attempt."
+        else
+            FONT_PATH="apt"
         fi
     else
         warn "fonts-jetbrains-mono has no apt-cache candidate; skipping the apt font and trying the Nerd Font download only."
@@ -939,6 +942,7 @@ install_quickshell_pika() {
     step "Quickshell on PikaOS"
 
     if command -v quickshell >/dev/null 2>&1; then
+        QUICKSHELL_PATH="present"
         ok "Quickshell already installed ($(command -v quickshell)); skipping."
         return 0
     fi
@@ -949,8 +953,10 @@ install_quickshell_pika() {
     if [[ -n "$candidate" && "$candidate" != "(none)" ]]; then
         info "Quickshell path: apt (apt-cache candidate $candidate)."
         if sudo apt-get install -y quickshell; then
+            QUICKSHELL_PATH="apt"
             ok "Quickshell installed via apt-get."
         else
+            QUICKSHELL_PATH="skip"
             warn "apt-get install of quickshell failed; continuing without Quickshell."
         fi
         return 0
@@ -972,6 +978,7 @@ install_quickshell_pika() {
         fi
     done
     if (( ${#unresolvable[@]} > 0 )); then
+        QUICKSHELL_PATH="skip"
         warn "Quickshell source build skipped: build dependencies not resolvable via apt: ${unresolvable[*]}. Continuing without Quickshell (KOX panels/lock will degrade)."
         return 0
     fi
@@ -986,16 +993,19 @@ install_quickshell_pika() {
     # upstream build commands and dependency names may have moved.
     info "Quickshell path: source build (all build dependencies resolvable; UNVERIFIED on Pika hardware)."
     if ! sudo apt-get install -y "${build_deps[@]}"; then
+        QUICKSHELL_PATH="skip"
         warn "Installing Quickshell build dependencies failed; skipping the source build and continuing without Quickshell."
         return 0
     fi
     local build_root=""
     if ! build_root="$(mktemp -d "${TMPDIR:-/tmp}/kox-quickshell-build.XXXXXX")"; then
+        QUICKSHELL_PATH="skip"
         warn "Could not create a Quickshell build directory; skipping the source build."
         return 0
     fi
     local clone_dir="$build_root/quickshell"
     if ! git clone --depth 1 https://github.com/quickshells/quickshell "$clone_dir"; then
+        QUICKSHELL_PATH="skip"
         warn "Cloning Quickshell failed (network?); skipping the source build and continuing."
         rm -rf -- "$build_root"
         return 0
@@ -1003,11 +1013,13 @@ install_quickshell_pika() {
     if ! cmake -S "$clone_dir" -B "$build_root/build" -DCMAKE_BUILD_TYPE=Release ||
         ! cmake --build "$build_root/build" ||
         ! sudo cmake --install "$build_root/build"; then
+        QUICKSHELL_PATH="skip"
         warn "Building/installing Quickshell from source failed; continuing without Quickshell."
         rm -rf -- "$build_root"
         return 0
     fi
     rm -rf -- "$build_root"
+    QUICKSHELL_PATH="source"
     ok "Quickshell built and installed from source (UNVERIFIED path)."
 }
 
@@ -3020,6 +3032,36 @@ verify_critical_services() {
     return 0
 }
 
+# Phase 9 I6: counts table + chosen fallbacks + backup/log pointers + next
+# steps. Display only -- never affects the exit code (core failures already
+# exited non-zero via die/ERR before this point).
+print_install_summary() {
+    step "Install summary"
+    local commit="unknown"
+    if [[ -d "$REPO_DIR/.git" ]] && command -v git >/dev/null 2>&1; then
+        commit="$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || printf unknown)"
+    fi
+    printf '  Distro/branch : %s (%s)\n' "${DISTRO_FAMILY:-unknown}" "${DISTRO_BRANCH:-unknown}"
+    printf '  Git commit    : %s\n' "$commit"
+    printf '  Packages      : %d installed, %d skipped, %d failed\n' \
+        "${#INSTALL_INSTALLED[@]}" "${#INSTALL_SKIPPED[@]}" "${#INSTALL_FAILED[@]}"
+    printf '  Fallbacks     : quickshell=%s adw_gtk=%s fonts=%s\n' \
+        "${QUICKSHELL_PATH:-unset}" "${ADW_FALLBACK_PATH:-unset}" "${FONT_PATH:-unset}"
+    printf '  Backup (whole): %s\n' "${BACKUP_DIR:-none recorded}"
+    if [[ -n "${PIKA_BACKUP_DIR:-}" ]]; then
+        printf '  Backup (pika) : %s\n' "$PIKA_BACKUP_DIR"
+    fi
+    printf '  Log file      : %s\n' "${INSTALL_LOG_FILE:-not recorded}"
+    if [[ -n "${INSTALL_MANIFEST_FILE:-}" ]]; then
+        printf '  Manifest      : %s\n' "$INSTALL_MANIFEST_FILE"
+    fi
+    printf '\n  Next steps:\n'
+    printf '    1. Log out and back in\n'
+    printf '    2. Run: kox doctor\n'
+    printf '    3. Run: kox update --dry-run\n'
+    printf '    4. Run: bash scripts/pika-evidence.sh\n'
+}
+
 print_final() {
     printf '\n  %s%s━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━%s\n' "$PINK" "$BOLD" "$RESET"
     printf '  %s%s  K.OX  ·  INSTALLED%s\n' "$PINK" "$BOLD" "$RESET"
@@ -3528,6 +3570,7 @@ main() {
     write_deploy_manifest
     write_install_manifest
     print_post_install_report
+    print_install_summary
     print_final
 }
 
