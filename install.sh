@@ -42,10 +42,31 @@ info() { printf '%s[ INFO ]%s %s\n' "$BLUE" "$RESET" "$*"; }
 ok()   { printf '%s[  OK  ]%s %s\n' "$GREEN" "$RESET" "$*"; }
 warn() { WARNINGS=$((WARNINGS + 1)); printf '%s[ WARN ]%s %s\n' "$YELLOW" "$RESET" "$*" >&2; }
 fail() { printf '%s[ FAIL ]%s %s\n' "$RED" "$RESET" "$*" >&2; }
-die()  { fail "$*"; exit 1; }
+die() {
+    fail "$*"
+    if [[ -n "${INSTALL_MANIFEST_FILE:-}" ]]; then
+        INSTALL_FAILED+=("die: $*")
+        write_install_manifest || true
+    fi
+    exit 1
+}
 step() { printf '\n%s%s[ STEP ]%s %s%s%s\n' "$BOLD" "$MAGENTA" "$RESET" "$BOLD" "$*" "$RESET"; }
 
-trap 'printf "\n%s[ FAIL ]%s Unexpected error on line %s: %s\n" "$RED" "$RESET" "$LINENO" "$BASH_COMMAND" >&2' ERR
+trap install_err_report ERR
+
+# ERR handler: same headline as before, plus (Phase 9 I2) the failing line is
+# recorded in the install manifest and both log/manifest paths are printed.
+install_err_report() {
+    local rc=$?
+    printf '\n%s[ FAIL ]%s Unexpected error on line %s: %s\n' "$RED" "$RESET" "$LINENO" "$BASH_COMMAND" >&2
+    if [[ -n "${INSTALL_MANIFEST_FILE:-}" ]]; then
+        INSTALL_FAILED+=("line $LINENO: $BASH_COMMAND")
+        write_install_manifest || true
+        printf '  Install log: %s\n' "${INSTALL_LOG_FILE:-unknown}" >&2
+        printf '  Install manifest: %s\n' "$INSTALL_MANIFEST_FILE" >&2
+    fi
+    return "$rc"
+}
 
 print_banner() {
     printf '\n%s%s' "$PINK" "$BOLD"
@@ -81,9 +102,21 @@ PROFILE_FILE="$TARGET_HOME/.bash_profile"
 WALLPAPER_DIR="$TARGET_HOME/Pictures/Wallpapers"
 
 BACKUP_DIR=""
+PIKA_BACKUP_DIR=""
 DRY_RUN=0
 OFFLINE=0
 DISTRO_BRANCH=""
+# Phase 9 I2 install journal (populated by setup_install_logging in real runs;
+# empty in dry-run/restore/sourced contexts).
+INSTALL_LOG_FILE=""
+INSTALL_MANIFEST_FILE=""
+INSTALL_RUN_ID=""
+INSTALL_INSTALLED=()
+INSTALL_SKIPPED=()
+INSTALL_FAILED=()
+QUICKSHELL_PATH="unset"
+ADW_FALLBACK_PATH="unset"
+FONT_PATH="unset"
 KOX_USER_NAME=""
 SUDO_KEEPALIVE_PID=""
 PLATFORM_LABEL=""
@@ -236,7 +269,7 @@ start_sudo_keepalive() {
     # Keep the sudo timestamp fresh during the long package installation.
     ( while kill -0 "$$" 2>/dev/null; do sudo -n true 2>/dev/null || exit 0; sleep 50; done ) &
     SUDO_KEEPALIVE_PID=$!
-    trap 'stop_sudo_keepalive' EXIT
+    trap 'write_install_manifest; stop_sudo_keepalive' EXIT
 }
 
 stop_sudo_keepalive() {
@@ -1243,6 +1276,7 @@ install_packages_pika() {
         esac
         case "$tier" in
             skip)
+                INSTALL_SKIPPED+=("$arch")
                 info "Skipping $arch on Pika ($note)."
                 continue
                 ;;
@@ -1250,6 +1284,7 @@ install_packages_pika() {
             *)
                 warn "Ignoring malformed pika.map row for $arch (tier='${tier:-}'); expected core|optional|skip."
                 missing_optional+=("$arch (malformed pika.map row)")
+                INSTALL_SKIPPED+=("$arch (malformed pika.map row)")
                 continue
                 ;;
         esac
@@ -1260,6 +1295,7 @@ install_packages_pika() {
             else
                 warn "No Debian mapping for $arch (unmapped; pika.map note: ${note:-}); skipping."
                 missing_optional+=("$arch (unmapped)")
+                INSTALL_SKIPPED+=("$arch (unmapped)")
             fi
             continue
         fi
@@ -1279,6 +1315,7 @@ install_packages_pika() {
             else
                 warn "Optional package $arch unavailable on Pika (${row_missing[*]}; ${note:-}); skipping and recording for kox doctor."
                 missing_optional+=("$arch (${row_missing[*]} unavailable)")
+                INSTALL_SKIPPED+=("$arch (${row_missing[*]} unavailable)")
             fi
             continue
         fi
@@ -1313,6 +1350,7 @@ install_packages_pika() {
     fi
     info "Installing ${#deb_install[@]} Debian packages with apt-get -y. This can take a while ..."
     if sudo apt-get install -y "${deb_install[@]}"; then
+        INSTALL_INSTALLED+=("${deb_install[@]}")
         ok "All mapped Pika packages are installed."
     else
         die "Package installation failed. Fix the apt error above, then run the installer again."
@@ -1371,6 +1409,7 @@ install_packages() {
     info "Installing ${#PACKAGES[@]} packages. This can take a while ..."
 
     if sudo pacman -S --needed --noconfirm "${PACKAGES[@]}"; then
+        INSTALL_INSTALLED+=("${PACKAGES[@]}")
         ok "All packages are installed."
     else
         die "Package installation failed. Fix the pacman error above (a full 'sudo pacman -Syu' may be needed), then run the installer again."
@@ -2991,6 +3030,78 @@ dry_run_main() { # $@ = original args (scans for --porcelain)
 }
 
 # -----------------------------------------------------------------------------
+# Install journal (Phase 9 I2): timestamped tee log + machine-readable
+# manifest. The entry wrapper (bottom of file) tees real runs to
+# ~/.local/state/kox/install-<UTC>.log and points this manifest at the sibling
+# .json. Dry-run and restore modes never set these up (they write nothing).
+# -----------------------------------------------------------------------------
+install_json_escape() {
+    printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'
+}
+
+install_json_array() { # $@ = items -> ["a", "b"]  ([] when empty)
+    local out="[" first=1 item
+    for item in "$@"; do
+        if (( first )); then first=0; else out+=","; fi
+        out+=" \"$(install_json_escape "$item")\""
+    done
+    printf '%s]' "$out"
+}
+
+setup_install_logging() {
+    INSTALL_RUN_ID="$(date -u +%Y%m%dT%H%M%SZ 2>/dev/null || printf unknown)"
+    local state_dir="$TARGET_HOME/.local/state/kox"
+    if ! mkdir -p -- "$state_dir" 2>/dev/null; then
+        INSTALL_LOG_FILE=""
+        INSTALL_MANIFEST_FILE=""
+        return 0
+    fi
+    INSTALL_LOG_FILE="$state_dir/install-$INSTALL_RUN_ID.log"
+    INSTALL_MANIFEST_FILE="$state_dir/install-$INSTALL_RUN_ID.json"
+    if ! : > "$INSTALL_LOG_FILE" 2>/dev/null; then
+        INSTALL_LOG_FILE=""
+        INSTALL_MANIFEST_FILE=""
+    fi
+}
+
+write_install_manifest() {
+    [[ -n "${INSTALL_MANIFEST_FILE:-}" && -n "${INSTALL_RUN_ID:-}" ]] || return 0
+    local manifest_dir
+    manifest_dir="$(dirname -- "$INSTALL_MANIFEST_FILE")"
+    mkdir -p -- "$manifest_dir" 2>/dev/null || return 0
+    local commit="unknown"
+    if [[ -d "$REPO_DIR/.git" ]] && command -v git >/dev/null 2>&1; then
+        commit="$(git -C "$REPO_DIR" rev-parse HEAD 2>/dev/null || printf unknown)"
+    fi
+    local tmp=""
+    if ! tmp="$(mktemp "$manifest_dir/.install-manifest.XXXXXX" 2>/dev/null)"; then
+        return 0
+    fi
+    {
+        printf '{\n'
+        printf '  "timestamp_utc": "%s",\n' "$(install_json_escape "$INSTALL_RUN_ID")"
+        printf '  "distro": "%s",\n' "$(install_json_escape "${DISTRO_FAMILY:-unknown}")"
+        printf '  "branch": "%s",\n' "$(install_json_escape "${DISTRO_BRANCH:-unknown}")"
+        printf '  "git_commit": "%s",\n' "$(install_json_escape "$commit")"
+        printf '  "backup_dir": "%s",\n' "$(install_json_escape "${BACKUP_DIR:-}")"
+        printf '  "pika_backup_dir": "%s",\n' "$(install_json_escape "${PIKA_BACKUP_DIR:-}")"
+        printf '  "log_file": "%s",\n' "$(install_json_escape "${INSTALL_LOG_FILE:-}")"
+        printf '  "fallbacks": {\n'
+        printf '    "quickshell": "%s",\n' "$(install_json_escape "${QUICKSHELL_PATH:-unset}")"
+        printf '    "adw_gtk": "%s",\n' "$(install_json_escape "${ADW_FALLBACK_PATH:-unset}")"
+        printf '    "fonts": "%s"\n' "$(install_json_escape "${FONT_PATH:-unset}")"
+        printf '  },\n'
+        printf '  "installed": %s,\n' "$(install_json_array "${INSTALL_INSTALLED[@]}")"
+        printf '  "skipped": %s,\n' "$(install_json_array "${INSTALL_SKIPPED[@]}")"
+        printf '  "failed": %s\n' "$(install_json_array "${INSTALL_FAILED[@]}")"
+        printf '}\n'
+    } > "$tmp" || { rm -f -- "$tmp"; return 0; }
+    if ! mv -f -- "$tmp" "$INSTALL_MANIFEST_FILE" 2>/dev/null; then
+        rm -f -- "$tmp" 2>/dev/null || true
+    fi
+}
+
+# -----------------------------------------------------------------------------
 # Deploy manifest (v2 Phase 6a; contract C9 as aligned: canonical key is
 # bind_count=). Written ONLY by a real deploy, atomically (temp+rename in
 # the manifest directory). bind_count is derived at deploy time — after
@@ -3217,11 +3328,31 @@ main() {
     verify_critical_services
     verify_deploy
     write_deploy_manifest
+    write_install_manifest
     print_post_install_report
     print_final
 }
 
 # Allow the test suite to source the helpers without running the installer.
+# Real runs are teed to the I2 timestamped log (exit code propagated via
+# PIPESTATUS); dry-run and restore modes pass through unlogged/unwritten.
 if [[ "${BASH_SOURCE[0]:-$0}" == "$0" ]]; then
-    main "$@"
+    _install_passthrough=0
+    for _install_arg in "$@"; do
+        case "$_install_arg" in
+            --dry-run|--restore|--restore-latest) _install_passthrough=1 ;;
+        esac
+    done
+    [[ "${KOX_INSTALL_DRY_RUN:-}" == "1" ]] && _install_passthrough=1
+    if (( _install_passthrough )); then
+        main "$@"
+    else
+        setup_install_logging
+        if [[ -n "${INSTALL_LOG_FILE:-}" ]]; then
+            main "$@" 2>&1 | tee "$INSTALL_LOG_FILE"
+            exit "${PIPESTATUS[0]}"
+        else
+            main "$@"
+        fi
+    fi
 fi
