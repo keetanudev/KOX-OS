@@ -86,7 +86,7 @@ assert_row() { # <arch> <deb-exact> <label>
 assert_row base-devel "build-essential" "seed: base-devel -> build-essential"
 assert_row python "python3" "seed: python -> python3"
 assert_row python-gobject "python3-gi" "seed: python-gobject -> python3-gi"
-assert_row gtk3 "libgtk-3-0 gir1.2-gtk-3.0" "seed: gtk3 -> libgtk-3-0 + gir1.2-gtk-3.0"
+assert_row gtk3 "libgtk-3-0t64 gir1.2-gtk-3.0" "H3: gtk3 -> libgtk-3-0t64 + gir1.2-gtk-3.0 (libgtk-3-0 absent from sid)"
 assert_row networkmanager "network-manager" "seed: networkmanager -> network-manager"
 assert_row bluez-utils "bluez" "seed: bluez-utils -> bluez"
 assert_row pipewire "pipewire" "seed: pipewire -> pipewire"

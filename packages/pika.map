@@ -35,7 +35,7 @@ quickshell|quickshell|skip|handled-by-quickshell-decision-tree-verify-on-target
 python|python3|core|same-interpreter
 python-gobject|python3-gi|core|same
 python-cairo|python3-cairo|core|same
-gtk3|libgtk-3-0 gir1.2-gtk-3.0|core|debian-split-runtime-plus-typelib
+gtk3|libgtk-3-0t64 gir1.2-gtk-3.0|core|debian-t64-runtime-name-sid-3.24.52-3-verified-2027-01-01-libgtk-3-0-only-in-bullseye-bookworm
 gtk-layer-shell|libgtk-layer-shell0 gir1.2-gtklayershell-0.1|optional|debian-split-verify-gir-name-on-target
 dconf|dconf-service dconf-cli|core|debian-split-service-plus-cli
 pipewire|pipewire|core|same
@@ -74,7 +74,7 @@ wf-recorder|wf-recorder|optional|same-verify-on-target
 nautilus|nautilus|core|same-gnome-files
 micro|micro|optional|same-editor
 btop|btop|optional|same
-adw-gtk-theme|adw-gtk3-theme|optional|not-in-debian-sid-fallback-shallow-clone-lassekongo83-adw-gtk3-into-local-themes
+adw-gtk-theme|adw-gtk3-theme|skip|not-in-debian-sid-apt-skip-fallback-shallow-clone-lassekongo83-adw-gtk3-handles-it-h3
 ttf-jetbrains-mono-nerd|fonts-jetbrains-mono|optional|nerd-font-also-fetched-by-install_pika_nerd_font
 ttf-nerd-fonts-symbols|-|optional|unmapped-not-referenced-by-any-config-jetbrainsmono-nerd-font-suffices-f2-audit
 noto-fonts|fonts-noto-core|optional|debian-split-noto-core
