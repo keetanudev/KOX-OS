@@ -86,15 +86,16 @@ JetBrainsMono Nerd Font alone suffices, so the fallback keeps fetching only
 download. The `ttf-nerd-fonts-symbols` map row stays optional/unmapped (warns +
 recorded) and is documented as not-referenced rather than needed.
 
-**Phase 8 F4 ADW fallback:** verified neither `adw-gtk3-theme` nor `adw-gtk-theme`
-exists in Debian Sid. The `adw-gtk-theme` map row is now
-`adw-gtk3-theme|optional` with a fallback note: when apt offers neither name,
-`install_pika_adw_gtk3_fallback()` shallow-clones
-https://github.com/lassekongo83/adw-gtk3 and copies its theme dirs (those with
-`index.theme`) into `~/.local/share/themes` — user-level only, no gsettings
-changes. Clone/copy failure warns, records `adw-gtk-theme (apt unavailable; git
-fallback failed)` in the missing-optional record, and continues; success clears
-the adw line from that record. Re-runs skip the clone when the themes exist.
+**Phase 8 F4 ADW fallback (superseded by Phase 9 I10):** verified neither
+`adw-gtk3-theme` nor `adw-gtk-theme` exists in Debian Sid. The original F4
+clone-copy path was wrong — upstream `lasseKongo83/adw-gtk3` is source-only.
+**I10 replaces it:** prefer the latest-release tarball
+(`adw-gtk3v*.tar.xz` via the GitHub releases API, SHA-256-verified when a digest
+is published), extract + validate (`index.theme` **and** `gtk-3.0/gtk.css` per
+theme dir); on tarball failure fall back to a shallow-clone Meson build
+(`meson`+`ninja`+`sassc`) copying the *built* dirs under the same validation;
+else warn + skip + record. User-level only, no gsettings changes. The map row
+is `skip` for apt with an acquisition note (see `docs/PIKA_INSTALL.md` in I8).
 
 ## VERIFIED vs UNVERIFIED
 
@@ -212,10 +213,10 @@ Changes:
 - **F3 (cache):** cache line is now three fields
   `"<distro> <mtime> <pikman-present:0|1>"`; any component change or old/garbage
   format re-detects.
-- **F4 (ADW theme):** both `adw-gtk3-theme` and `adw-gtk-theme` are absent from Debian
-  Sid (Madison empty). Map row targets `adw-gtk3-theme`; the installer shallow-clones
-  `https://github.com/lassekongo83/adw-gtk3` into `~/.local/share/themes` (no gsettings),
-  warns/records on failure.
+- **F4/I10 (ADW theme):** both `adw-gtk3-theme` and `adw-gtk-theme` are absent from
+  Debian Sid (Madison empty). Acquisition is tarball-first
+  (`adw-gtk3v*.tar.xz`, validated), then a Meson source build, else warn+skip+record
+  — no gsettings changes (see the I10 note above).
 - **F5 (guard + facts):** `kox-install-set` exits 1 with
   `not ported to Pika yet ...` before any pacman call on Pika
   (`KOX_DISTRO_OVERRIDE=pika`, pika os-release token, or debian+pikman). **Known

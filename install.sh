@@ -906,8 +906,8 @@ install_quickshell_pika() {
 }
 
 # Rewrite the adw-gtk-theme line of the pika missing-optional record after the
-# fallback outcome is known: success removes the line, failure replaces it with
-# a single explicit fallback-failed entry. Best-effort (never fatal).
+# acquisition outcome is known: success removes the line, failure replaces it
+# with a single explicit acquisition-failed entry. Best-effort (never fatal).
 pika_record_adw_outcome() { # $1 = success|failed
     local outcome="$1"
     local record_file="$TARGET_HOME/.local/state/kox/pika-missing-optional.txt"
@@ -922,79 +922,229 @@ pika_record_adw_outcome() { # $1 = success|failed
         grep -v '^adw-gtk-theme' "$record_file" > "$tmp" || true
     fi
     if [[ "$outcome" == "failed" ]]; then
-        printf '%s\n' 'adw-gtk-theme (apt unavailable; git fallback failed)' >> "$tmp" || true
+        printf '%s\n' 'adw-gtk-theme (apt unavailable; adw acquisition failed)' >> "$tmp" || true
     fi
     if ! mv -f -- "$tmp" "$record_file" 2>/dev/null; then
         rm -f -- "$tmp" 2>/dev/null || true
     fi
 }
 
+# Validate + copy upstream theme dirs: every dir containing index.theme must
+# also ship gtk-3.0/gtk.css. A source-only checkout (index.theme but no built
+# gtk-3.0/gtk.css) is REJECTED -- that is the Phase 10 coupling bug this
+# guards against. Stdout: number copied. Returns non-zero on any rejection.
+adw_copy_validated_themes() { # $1 = staging root, $2 = themes root
+    local staging="$1" dest="$2"
+    local -a theme_dirs=()
+    local index_file theme_dir
+    while IFS= read -r -d '' index_file; do
+        theme_dirs+=("$(dirname -- "$index_file")")
+    done < <(find "$staging" -maxdepth 4 -type f -name 'index.theme' -print0 2>/dev/null)
+    if (( ${#theme_dirs[@]} == 0 )); then
+        printf '0\n'
+        return 1
+    fi
+    for theme_dir in "${theme_dirs[@]}"; do
+        if [[ ! -f "$theme_dir/gtk-3.0/gtk.css" ]]; then
+            warn "Rejected theme dir $theme_dir: missing gtk-3.0/gtk.css (source-only layout does not install)"
+            printf '0\n'
+            return 1
+        fi
+    done
+    if ! mkdir -p -- "$dest"; then
+        printf '0\n'
+        return 1
+    fi
+    local copied=0 name
+    for theme_dir in "${theme_dirs[@]}"; do
+        name="$(basename -- "$theme_dir")"
+        if cp -a -- "$theme_dir" "$dest/$name"; then
+            copied=$((copied + 1))
+        else
+            warn "Could not copy theme dir $name into $dest."
+        fi
+    done
+    printf '%s\n' "$copied"
+    (( copied > 0 ))
+}
+
+# Download helper: curl preferred, wget fallback. $1 = url, $2 = outfile.
+adw_http_get() {
+    if command -v curl >/dev/null 2>&1; then
+        curl -fsSL --retry 2 --connect-timeout 15 -o "$2" "$1"
+    elif command -v wget >/dev/null 2>&1; then
+        wget -q -O "$2" "$1"
+    else
+        return 1
+    fi
+}
+
+# Path 1 (preferred): latest-release tarball. Resolve the GitHub release API,
+# download the adw-gtk3v*.tar.xz asset, verify its sha256 digest when the API
+# publishes one, extract, validate, and copy into ~/.local/share/themes.
+# Returns non-zero on any failure (caller falls back to the source build).
+adw_acquire_tarball_themes() { # $1 = themes root
+    local themes_root="$1"
+    local work=""
+    if ! work="$(mktemp -d "${TMPDIR:-/tmp}/kox-adw-tarball.XXXXXX")"; then
+        warn "Could not create ADW tarball staging directory."
+        return 1
+    fi
+    local json="$work/release.json"
+    if ! adw_http_get "https://api.github.com/repos/lassekongo83/adw-gtk3/releases/latest" "$json" || [[ ! -s "$json" ]]; then
+        warn "Could not fetch the adw-gtk3 latest-release metadata (network?)."
+        rm -rf -- "$work"
+        return 1
+    fi
+    local asset_url asset_name digest
+    asset_url="$(grep -oE '"browser_download_url": "[^"]*/adw-gtk3v[^"/]*\.tar\.xz"' "$json" 2>/dev/null | head -n 1 | sed 's/.*: "//; s/"$//')"
+    if [[ -z "$asset_url" ]]; then
+        warn "No adw-gtk3v*.tar.xz asset found in the latest upstream release."
+        rm -rf -- "$work"
+        return 1
+    fi
+    asset_name="${asset_url##*/}"
+    digest="$(awk '
+        /"name": "/ { cur = $0; sub(/.*"name": "/, "", cur); sub(/".*/, "", cur) }
+        /"digest": "/ && cur ~ /^adw-gtk3v.*\.tar\.xz$/ {
+            d = $0; sub(/.*"digest": "/, "", d); sub(/".*/, "", d); print d; exit
+        }' "$json" 2>/dev/null)"
+    local tarball="$work/$asset_name"
+    if ! adw_http_get "$asset_url" "$tarball" || [[ ! -s "$tarball" ]]; then
+        warn "Could not download $asset_name."
+        rm -rf -- "$work"
+        return 1
+    fi
+    if [[ "$digest" == sha256:* ]]; then
+        local expected="${digest#sha256:}" actual=""
+        if command -v sha256sum >/dev/null 2>&1; then
+            actual="$(sha256sum -- "$tarball" 2>/dev/null | awk '{ print $1 }')"
+        fi
+        if [[ -z "$actual" ]]; then
+            warn "Release digest is published but sha256sum is unavailable; refusing unverified tarball."
+            rm -rf -- "$work"
+            return 1
+        fi
+        if [[ "$actual" != "$expected" ]]; then
+            warn "SHA-256 mismatch for $asset_name (got $actual); refusing the tarball."
+            rm -rf -- "$work"
+            return 1
+        fi
+        info "Verified $asset_name against the published SHA-256."
+    elif [[ -n "$digest" ]]; then
+        info "Release digest present but not sha256 ($digest); skipping checksum verification."
+    else
+        info "No SHA-256 digest published for $asset_name; installing the tarball unverified (HTTPS)."
+    fi
+    local staging="$work/extract"
+    if ! mkdir -p -- "$staging" || ! tar -xJf "$tarball" -C "$staging"; then
+        warn "Extracting $asset_name failed."
+        rm -rf -- "$work"
+        return 1
+    fi
+    local copied=""
+    if ! copied="$(adw_copy_validated_themes "$staging" "$themes_root")"; then
+        warn "Release tarball layout failed validation; not installing it."
+        rm -rf -- "$work"
+        return 1
+    fi
+    info "ADW GTK3 themes installed from release tarball $asset_name ($copied theme dir(s))."
+    rm -rf -- "$work"
+    return 0
+}
+
+# Path 2 (fallback): shallow-clone upstream, build with meson into a temp
+# prefix, copy the BUILT theme dirs (same validation). Only attempted when
+# meson + ninja + sassc are all present.
+adw_build_themes() { # $1 = themes root
+    local themes_root="$1"
+    local tool
+    for tool in meson ninja sassc; do
+        if ! command -v "$tool" >/dev/null 2>&1; then
+            info "Source-build fallback unavailable: $tool not found."
+            return 1
+        fi
+    done
+    local work=""
+    if ! work="$(mktemp -d "${TMPDIR:-/tmp}/kox-adw-build.XXXXXX")"; then
+        warn "Could not create ADW build staging directory."
+        return 1
+    fi
+    local src="$work/src" prefix="$work/prefix"
+    if ! git clone --depth 1 https://github.com/lassekongo83/adw-gtk3 "$src"; then
+        warn "Cloning adw-gtk3 for the source build failed (network?)."
+        rm -rf -- "$work"
+        return 1
+    fi
+    if ! meson setup "$src/build" "$src" --prefix="$prefix" ||
+        ! meson compile -C "$src/build" ||
+        ! meson install -C "$src/build"; then
+        warn "Building adw-gtk3 from source failed."
+        rm -rf -- "$work"
+        return 1
+    fi
+    local copied=""
+    if ! copied="$(adw_copy_validated_themes "$prefix/share/themes" "$themes_root")"; then
+        warn "Built adw-gtk3 layout failed validation; not installing it."
+        rm -rf -- "$work"
+        return 1
+    fi
+    info "ADW GTK3 themes built from source and installed ($copied theme dir(s))."
+    rm -rf -- "$work"
+    return 0
+}
+
 install_pika_adw_gtk3_fallback() {
-    # Verified (Phase 8 F4): neither adw-gtk3-theme nor adw-gtk-theme exists in
-    # Debian Sid, so apt can never satisfy this row there. Fall back to a
-    # shallow clone of upstream lassekongo83/adw-gtk3, copying its theme dirs
-    # (those containing index.theme) user-level into ~/.local/share/themes.
-    # No gsettings changes. Clone/copy failure warns, records, and continues:
-    # a missing GTK theme must never fail the whole install.
-    step "ADW GTK3 theme on PikaOS (fallback)"
+    # Phase 9 I10 (replaces the Phase 8 F4 clone-copy): neither adw-gtk3-theme
+    # nor adw-gtk-theme exists in Debian Sid, and the upstream git repo is
+    # source-only (copying it installs nothing usable). Acquisition order:
+    #   1. latest-release tarball (adw-gtk3v*.tar.xz, sha256-verified when
+    #      published), extracted + validated;
+    #   2. source build (meson/ninja/sassc) into a temp prefix, validated;
+    #   3. warn + skip + record.
+    # No gsettings changes in any path. A missing GTK theme never fails the
+    # whole install. Sets ADW_FALLBACK_PATH=present|apt|tarball|build|skip.
+    step "ADW GTK3 theme on PikaOS (acquisition)"
+    ADW_FALLBACK_PATH="skip"
 
     local themes_root="$TARGET_HOME/.local/share/themes"
-    if [[ -d "$themes_root/adw-gtk3" || -d "$themes_root/adw-gtk3-dark" ]]; then
-        info "ADW GTK3 theme already present in $themes_root; skipping clone."
+    if [[ -f "$themes_root/adw-gtk3/gtk-3.0/gtk.css" || -f "$themes_root/adw-gtk3-dark/gtk-3.0/gtk.css" ]]; then
+        info "ADW GTK3 theme already installed in $themes_root; skipping acquisition."
+        ADW_FALLBACK_PATH="present"
         pika_record_adw_outcome success
         return 0
     fi
 
     if pika_pkg_available adw-gtk3-theme || pika_pkg_available adw-gtk-theme; then
-        info "ADW GTK theme is available via apt; using the apt package (no clone)."
+        info "ADW GTK theme is available via apt; using the apt package (no acquisition)."
+        ADW_FALLBACK_PATH="apt"
         pika_record_adw_outcome success
         return 0
     fi
 
-    info "Neither adw-gtk3-theme nor adw-gtk-theme is available via apt; falling back to a shallow clone of lassekongo83/adw-gtk3."
-
-    local clone_root=""
-    if ! clone_root="$(mktemp -d "${TMPDIR:-/tmp}/kox-adw-gtk3.XXXXXX")"; then
-        warn "Could not create a staging directory for the adw-gtk3 clone; skipping the fallback."
+    if (( ${OFFLINE:-0} )); then
+        warn "--offline: skipping ADW GTK3 acquisition (no network extras)."
         pika_record_adw_outcome failed
-        return 0
-    fi
-    local clone_dir="$clone_root/adw-gtk3"
-    if ! git clone --depth 1 https://github.com/lassekongo83/adw-gtk3 "$clone_dir"; then
-        warn "Cloning adw-gtk3 failed (network?); skipping the ADW theme fallback."
-        pika_record_adw_outcome failed
-        rm -rf -- "$clone_root"
-        return 0
-    fi
-    if ! mkdir -p -- "$themes_root"; then
-        warn "Could not create $themes_root; skipping the ADW theme fallback."
-        pika_record_adw_outcome failed
-        rm -rf -- "$clone_root"
         return 0
     fi
 
-    local copied=0
-    local entry name
-    for entry in "$clone_dir"/*; do
-        if [[ ! -d "$entry" || ! -f "$entry/index.theme" ]]; then
-            continue
-        fi
-        name="$(basename -- "$entry")"
-        if cp -a -- "$entry" "$themes_root/$name"; then
-            copied=$((copied + 1))
-        else
-            warn "Could not copy $name into $themes_root."
-        fi
-    done
-    rm -rf -- "$clone_root"
-
-    if (( copied == 0 )); then
-        warn "adw-gtk3 clone contained no theme directories (index.theme); skipping fallback."
-        pika_record_adw_outcome failed
+    info "Neither adw-gtk3-theme nor adw-gtk-theme is available via apt; acquiring the upstream release (tarball first)."
+    if adw_acquire_tarball_themes "$themes_root"; then
+        ADW_FALLBACK_PATH="tarball"
+        pika_record_adw_outcome success
         return 0
     fi
-    ok "ADW GTK3 theme installed into $themes_root ($copied theme dir(s), user-level; no gsettings changes)."
-    pika_record_adw_outcome success
+
+    warn "Release tarball acquisition failed; trying the source-build fallback."
+    if adw_build_themes "$themes_root"; then
+        ADW_FALLBACK_PATH="build"
+        pika_record_adw_outcome success
+        return 0
+    fi
+
+    warn "ADW GTK3 acquisition failed (tarball + build); continuing without it."
+    pika_record_adw_outcome failed
+    return 0
 }
 
 install_packages_pika() {

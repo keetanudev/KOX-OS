@@ -123,7 +123,7 @@ assert_note() { # <arch> <needle> <label>
 for pkg in hyprland hyprlock hypridle hyprpaper xdg-desktop-portal-hyprland cliphist sddm; do
     assert_note "$pkg" "verify-on-target" "$pkg marked verify-on-target"
 done
-assert_note adw-gtk-theme "fallback-shallow-clone" "adw-gtk-theme note documents the git fallback (F4)"
+assert_note adw-gtk-theme "acquisition-tarball-first" "adw-gtk-theme note documents tarball-first acquisition (I10)"
 
 printf 'test_pkgmap: pass=%s fail=%s\n' "$PASS" "$FAIL"
 exit $(( FAIL > 0 ))
