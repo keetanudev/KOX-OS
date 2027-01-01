@@ -14,13 +14,15 @@ Key corrections from this sweep and the hardware failure:
 - `mako` -> `mako-notifier` 1.11.0-2 (H1)
 - `polkit-gnome` -> `hyprpolkitagent` 0.2.0-1 (H1; `policykit-1-gnome` removed from sid amd64)
 - `libgtk-3-0` -> `libgtk-3-0t64` 3.24.52-3 (H3; old name only in bullseye/bookworm)
-- `adw-gtk3-theme` / `adw-gtk-theme` / `materia-gtk-theme`: absent from sid; do not reintroduce
+- `adw-gtk3-theme` / `adw-gtk-theme` / `materia-gtk-theme`: absent from sid; do not reintroduce.
+  ADW acquisition is tarball-first (`adw-gtk3v*.tar.xz` release asset, SHA-256 checked
+  when published), then a Meson source build — never a source-only clone copy (I10).
 - Cross-check on the mounted PikaOS 4 drive dpkg DB (read-only): `libgtk-3-0t64`
   3.24.52-2+pika1 is the installed GTK3 runtime name — same t64 naming.
 
 | Debian package | Sid version | Arch package(s) | Date | Source | Notes |
 |---|---|---|---|---|---|
-| `adw-gtk3-theme` | `ABSENT in sid (Madison empty)` | adw-gtk-theme | 2027-01-01 | [https://qa.debian.org/madison.php?package=adw-gtk3-theme&text=on](https://qa.debian.org/madison.php?package=adw-gtk3-theme&text=on) | not in sid either tier; H3 reclassified skip - git fallback handles it |
+| `adw-gtk3-theme` | `ABSENT in sid (Madison empty)` | adw-gtk-theme | 2027-01-01 | [https://qa.debian.org/madison.php?package=adw-gtk3-theme&text=on](https://qa.debian.org/madison.php?package=adw-gtk3-theme&text=on) | not in sid either tier; H3 reclassified skip - I10 acquisition tarball-first then source-build fallback |
 | `blueman` | `2.4.4-1+b1` | blueman | 2027-01-01 | [https://qa.debian.org/madison.php?package=blueman&text=on](https://qa.debian.org/madison.php?package=blueman&text=on) | verified-same; tier=core |
 | `bluez` | `5.88-1+b1` | bluez, bluez-utils | 2027-01-01 | [https://qa.debian.org/madison.php?package=bluez&text=on](https://qa.debian.org/madison.php?package=bluez&text=on) | verified-same; tier=core |
 | `brightnessctl` | `0.5.1-3.1` | brightnessctl | 2027-01-01 | [https://qa.debian.org/madison.php?package=brightnessctl&text=on](https://qa.debian.org/madison.php?package=brightnessctl&text=on) | verified-same; tier=core |

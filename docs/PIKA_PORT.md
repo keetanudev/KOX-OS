@@ -1,9 +1,12 @@
 # Pika Port — What Changed, Decisions, and On-Hardware Testing
 
-- **Branch:** `pika-port` (local only in this port; **not pushed** — pushing is ved's call)
+- **Branch:** `pika-port` (pushed: `origin/pika-port`; Phase 10 @ `12b6170`, Phase 9 on top)
 - **Base:** `arch-port` at `a367af9cc346e37cdb7c520bc9f072b6638f55eb`
 - **Commits:** Phase 0 `e6acb79` · Phase 1 branch created from `a367af9` (no commit) ·
-  Phase 2 `51db450` · Phase 3 `1f4012c` · Phase 4 `e4f5bc4` · Phase 5 `817bbfe` · Phase 6 `5006f60`
+  Phase 2 `51db450` · Phase 3 `1f4012c` · Phase 4 `e4f5bc4` · Phase 5 `817bbfe` · Phase 6 `5006f60` ·
+  Phase 7 `ff2f97d` · Phase 8 F1 `efffae3` F2 `28c289d` F3 `3f79231` F4 `6471c43` F6 `250d6ea` F5 `cb76392` F8 `71d1eee` ·
+  Phase 10 H1 `c0dbf60` H2 `5b99d55` H3 `c09bee2` H4 `a952001` H5 `12b6170` ·
+  Phase 9 I10 `4a2405c` I1 `38a4209` I2 `a6c33ac` I3 `3cb62a7` I4 `b493adc` I5 `1b5f0db` I6 `75e324a` I7 `d17b3e5`
 - **Audit:** `docs/PIKA_PORT_AUDIT.md` (+ golden evidence in `docs/audit/`)
 - **Safety:** all verification here was theoretical (fixtures + PATH mocks + dry-run).
   A claim is **VERIFIED** only where its command + output are shown in the port report /
@@ -101,16 +104,22 @@ is `skip` for apt with an acquisition note (see `docs/PIKA_INSTALL.md` in I8).
 
 | Claim | Status | Evidence |
 |---|---|---|
-| Detection for pikaos/pika/debian/arch/ubuntu (+cachyos, artix) fixtures, incl. debian+pikman→pika, plain ubuntu→unsupported, artix marker precedence, override bypass | **VERIFIED** | `bash tests/pika/run_all.sh` → test_detect 16/0 |
-| Cache miss→write, same-mtime hit, mtime-change re-detect, garbage-token rejection, side-effect-free sourcing, branch map | **VERIFIED** | test_detect cache trace `d1=arch h1=0 … d3=pika h3=0` |
-| Pika dry-run plans: `-y` probed / bare+notice / apt-get fallback; contains pikman upgrade + `pull origin pika-port` + `install.sh`, no pacman; mock proves upgrade never executed | **VERIFIED** | test_update_dryrun pika cases (27/0 suite) |
+| Detection for pikaos/pika/debian/arch/ubuntu (+cachyos, artix) fixtures, incl. debian+pikman→pika, plain ubuntu→unsupported, artix marker precedence, override bypass | **VERIFIED** | `bash tests/pika/run_all.sh` → test_detect 18/0 |
+| Cache miss→write, same-mtime hit, mtime-change re-detect, garbage-token rejection, pikman-toggle invalidation, old-format rejection, side-effect-free sourcing, branch map | **VERIFIED** | test_detect cache + toggle traces |
+| Pika dry-run plans: `-y` probed / bare+notice / apt-get fallback; pikman upgrade + `--flatpak update` + `pull origin pika-port` + `install.sh`, no pacman, no sudo-pikman; mocks prove neither executed | **VERIFIED** | test_update_dryrun pika cases (38/0 suite) |
 | Arch dry-run plan byte-identical to Phase 0 golden; artix pacman + `main`; unsupported exits 1 with empty plan; env trigger; install stub never ran | **VERIFIED** | test_update_dryrun golden `diff` + marker absence |
-| pika.map completeness (73 audited packages), 4-field shape, no unmappable core, seeded mappings, verify-on-target notes | **VERIFIED** | test_pkgmap 36/0 |
-| `bash -n` clean on all 10 touched scripts | **VERIFIED** | run_all syntax section |
+| pika.map completeness (73 audited packages), 4-field shape, no unmappable core, seeded + H1/H3 corrected mappings, verify-on-target notes | **VERIFIED** | test_pkgmap 41/0 |
+| Every core deb token doc-verified in `PIKA_VERIFIED_NAMES.md`; same-name core tokens carry `verified-same` (29) | **VERIFIED** | test_pkgmap_verified 5/0 |
+| `bash -n` clean on all 17 touched scripts | **VERIFIED** | run_all syntax section |
 | shellcheck gate | **UNVERIFIED (not run)** | shellcheck not installed on the dev host; run_all reports `[skip]` honestly |
-| install.sh Pika logic (apt selection/dedupe, core-missing gate rc=1, optional record file, snapshot contents, service enables + missing-unit warn, Quickshell apt/source/skip branches) | **VERIFIED (stubbed)** | Phase 4 sandbox runs with stubbed sudo/apt-cache/systemctl (outputs in port report; not part of committed harness) |
-| Pika's exact os-release ID; `pikman upgrade` flag names/behaviour; whether pikman covers Flatpaks | **UNVERIFIED** | needs hardware: `cat /etc/os-release`, `pikman upgrade --help` |
-| apt availability + exact names on target (hypr* stack, `xdg-desktop-portal-hyprland`, gir typelib names, firefox vs firefox-esr, adw-gtk-theme, cliphist, …) | **UNVERIFIED** | needs `apt-cache policy` on target (commands below) |
+| install.sh Pika logic (apt selection/dedupe, core-missing gate rc=1, optional record file, snapshot contents, service enables + missing-unit warn, Quickshell apt/source/skip branches) | **VERIFIED (stubbed)** | committed `tests/pika/test_install.sh` (72/0) + earlier sandbox runs |
+| Phase 9 installer finalization: preflight gates, tee log + JSON manifest, fixed order, installer dry-run plan, guarded restore, summary | **VERIFIED (stubbed)** | test_install 72/0 (happy/core-gate/idempotency/dry-run/restore/root/unsupported/offline cases) |
+| I10 ADW acquisition: tarball sha-verified success, build fallback, both-fail skip+record, source-only layout rejection | **VERIFIED (stubbed)** | test_install adw cases against real-upstream source-only fixtures |
+| `kox-install-set` Pika guard (no pacman on Pika; arch pass-through unchanged) | **VERIFIED (stubbed)** | test_package_sets_guard 4/0 |
+| PikaOS 4 os-release `ID=pika`, codename `nest` | **VERIFIED (source)** | issue #2772 body fetched 2026-12-31 (see Phase 8 facts) |
+| `pikman upgrade` flag names/behaviour on hardware; whether pikman covers Flatpaks | **UNVERIFIED** | needs hardware `pikman upgrade --help` via evidence file |
+| Deb names vs Sid (all 63) | **VERIFIED (source)** | Madison sweep in `docs/PIKA_VERIFIED_NAMES.md` |
+| Pika-repo availability of those names on target | **UNVERIFIED** | needs `apt-cache policy` on target (evidence file) |
 | Quickshell apt candidate / source-build deps + upstream build commands on target | **UNVERIFIED** | needs target build attempt; tree labels path |
 | Nerd Font tarball URL/contents; service unit names + enable semantics; bluetooth AutoEnable on Debian layout | **UNVERIFIED** | needs target install + `systemctl status` |
 | Deployed Hyprland session actually boots/games well on Pika; TTY1 autologin vs Pika's display manager/session defaults | **UNVERIFIED** | needs login test on hardware |
@@ -118,18 +127,16 @@ is `skip` for apt with an acquisition note (see `docs/PIKA_INSTALL.md` in I8).
 
 ## Exact on-hardware test commands for ved
 
-The `pika-port` branch currently exists only on the dev Arch box (this port never
-pushed). First publish it yourself, then clone on the Pika machine:
+The `pika-port` branch is pushed (`origin/pika-port`). The canonical hardware
+runbook is `docs/PIKA_INSTALL.md` (pull the existing `~/KOX-OS` clone
+ff-only; the Phase 10 `/var/tmp` staging copy is not the update path).
+Reference command sequence:
 
 ```bash
-# --- on the dev Arch box (ved only; the port agent did not push) ---
+# --- on PikaOS hardware (existing clone) ---
 cd ~/KOX-OS
-git push -u origin pika-port
-git remote -v   # origin = https://github.com/keetanudev/KOX-OS.git
-
-# --- on PikaOS hardware ---
-git clone -b pika-port https://github.com/keetanudev/KOX-OS.git ~/KOX-OS
-cd ~/KOX-OS
+git fetch origin && git checkout pika-port && git pull --ff-only
+# fresh machine instead: git clone -b pika-port https://github.com/keetanudev/KOX-OS.git ~/KOX-OS
 
 # 1. Ground truth about the target (paste back into the port thread):
 bash scripts/pika-evidence.sh               # writes ~/kox-pika-evidence.txt (read-only, no sudo)
@@ -153,7 +160,7 @@ awk -F'|' '$3=="core"{print $2}' packages/pika.map | tr ' ' '\n' | sort -u | whi
 done
 apt-cache policy quickshell                 # candidate? (none)? -> selects apt vs source path
 
-# 5. Installer dry-run (file plan only), then the real Pika install:
+# 5. Installer dry-run (executes nothing), then the real Pika install:
 bash install.sh --dry-run
 ./install.sh                                # watch for the labelled Quickshell path + snapshot path
 
@@ -282,6 +289,52 @@ Pikman no-sudo + Flatpak-separate behaviour is per the Pika wiki
 https://wiki.pika-os.com/en/custom-utils-wiki/pikman-manager-cli (the agent's fetch
 returned no body, so this remains a human-supplied/locked source fact; confirm the
 exact flags on hardware with `pikman upgrade --help` and `pikman --flatpak update --help`).
+
+## Phase 9 installer finalization (I1–I10)
+
+Phase 9 was skipped before the first hardware run; Phase 10 landed directly on
+Phase 8. This section is created by the Phase 9 run (no earlier Phase 9 existed).
+
+- **I10 ADW acquisition (done first, coupled to H5):** the F4 clone-copy could not
+  install a working theme because upstream `lasseKongo83/adw-gtk3` is source-only.
+  Acquisition is now tarball-first — resolve the latest GitHub release
+  (https://github.com/lassekongo83/adw-gtk3/releases/latest; asset
+  `adw-gtk3v*.tar.xz`, currently v6.5 per the release page linked from the repo
+  README at https://github.com/lassekongo83/adw-gtk3), verify the published
+  SHA-256 digest when present, extract, and validate every theme dir
+  (`index.theme` **and** `gtk-3.0/gtk.css`). Tarball failure falls back to a
+  shallow-clone Meson build (`meson`+`ninja`+`sassc`) copying the *built* dirs
+  under the same validation; otherwise warn + skip + record. No gsettings.
+- **I1 gates:** non-root, sudo present, repo-root cwd, distro+branch printed,
+  Pika dpkg-lock probe (early refusal), <2 GiB free-space warning, `--offline`.
+  All availability resolution still precedes installs (core gate preserved).
+- **I2 journal:** real runs tee to `~/.local/state/kox/install-<UTC>.log` with a
+  JSON manifest (installed/skipped/failed, fallbacks, backups, distro, branch,
+  git commit); `die`/ERR record failures and print log+manifest paths.
+- **I3 order:** gates → availability → packages → timestamped backup → dotfiles
+  → services → optional extras → summary; collision-safe snapshots/logs.
+- **I4 dry-run:** `--dry-run`/`KOX_INSTALL_DRY_RUN=1` prints `[dry-run]` package
+  plan lines and executes nothing (legacy tree-plan format unchanged).
+- **I5 restore:** `--restore <dir>` / `--restore-latest` copy recorded snapshot
+  targets back under allowlisted roots only (traversal/absolute refused);
+  KOX-introduced files remain inert; no package/service reversal.
+- **I6 summary:** counts, chosen fallbacks, backup/log pointers, next steps.
+- **I7 tests:** `tests/pika/test_install.sh` (72 checks) wired into `run_all.sh`.
+- **I8 docs:** `docs/PIKA_INSTALL.md` is the hardware runbook (canonical
+  `git pull --ff-only` on the existing clone; `/var/tmp/kox-hotfix-phase10`
+  staging is superseded — optional Pika-side cleanup `rm -rf` that path).
+
+**Row-count bookkeeping (73 Arch rows → 63 verified deb names):** the map has
+80 data rows = 73 audited Arch packages (57 common + 8 OpenRC + 7 AUR themes +
+literal `plymouth`) + 7 seeded extras (`base-devel`, `pavucontrol`, `curl`,
+`wget`, `papirus-icon-theme`, `noto-fonts-emoji`, `sddm`). 20 rows are `skip`
+(8 OpenRC splits, 7 AUR themes, `plymouth`, Quickshell decision-tree row, seeded
+`sddm`/`base-devel`, and the ADW apt row) and never apt-install. The remaining
+60 core/optional rows expand multi-token splits (`gtk3`, `gtk-layer-shell`,
+`dconf`, `libnotify`: +4 tokens), drop the token-less symbols row, and dedupe
+`bluez` (from `bluez` + `bluez-utils`) to **62 unique deb tokens** (45 core).
+`docs/PIKA_VERIFIED_NAMES.md` lists those 62 plus the absent `adw-gtk3-theme`
+row = **63 rows**.
 
 ## Open questions (need ved / hardware answers)
 
