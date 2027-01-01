@@ -82,6 +82,8 @@ WALLPAPER_DIR="$TARGET_HOME/Pictures/Wallpapers"
 
 BACKUP_DIR=""
 DRY_RUN=0
+OFFLINE=0
+DISTRO_BRANCH=""
 KOX_USER_NAME=""
 SUDO_KEEPALIVE_PID=""
 PLATFORM_LABEL=""
@@ -527,6 +529,14 @@ detect_platform() {
             ;;
     esac
 
+    # Update branch for this distro (mirrors lib/distro.sh kox_update_branch).
+    case "$DISTRO_FAMILY" in
+        pika) DISTRO_BRANCH="pika-port" ;;
+        arch) DISTRO_BRANCH="arch-port" ;;
+        artix) DISTRO_BRANCH="main" ;;
+        *) die "Unsupported distribution family '${DISTRO_FAMILY:-unknown}' (supported: pika, arch, artix)." ;;
+    esac
+
     case "${KOX_INIT:-auto}" in
         auto)
             if [[ -d /run/systemd/system ]]; then
@@ -667,6 +677,43 @@ refuse_root() {
     [[ "${EUID:-$(id -u)}" -ne 0 ]] || die "Do not run this installer as root. Run it as your normal user; it will ask for sudo when needed."
 }
 
+# Phase 9 I1: the installer must run from a KOX repository root. Accepts the
+# script's own checkout or any cwd carrying the repo-root markers (the test
+# fixtures stage a template tree and invoke it from the parent checkout).
+require_repo_cwd() {
+    local cwd
+    cwd="$(pwd)"
+    if [[ -f "$cwd/install.sh" && -d "$cwd/.config" && -d "$cwd/.local/bin" ]]; then
+        return 0
+    fi
+    die "Run the installer from the KOX repository root (cd $REPO_DIR && ./install.sh); refusing to run from $cwd."
+}
+
+# Phase 9 I1 (Pika): read-only dpkg-lock probe. KOX_DPKG_LOCK overrides the
+# lock path for fixtures. Returns 0 only when a live holder is detected.
+pika_dpkg_lock_held() {
+    local lock="${KOX_DPKG_LOCK:-/var/lib/dpkg/lock-frontend}"
+    [[ -e "$lock" ]] || return 1
+    if command -v fuser >/dev/null 2>&1; then
+        fuser "$lock" >/dev/null 2>&1
+        return $?
+    fi
+    return 1
+}
+
+# Phase 9 I1 (Pika): warn-only free-space gate (2 GiB on the $TARGET_HOME
+# filesystem). KOX_DF_AVAIL_KB / KOX_INSTALL_MIN_FREE_KB are fixture seams.
+pika_free_space_ok() {
+    local avail_kb="${KOX_DF_AVAIL_KB:-}"
+    if [[ -z "$avail_kb" ]]; then
+        avail_kb="$(df -Pk "${TARGET_HOME:-$HOME}" 2>/dev/null | awk 'NR==2 { print $4 }')"
+    fi
+    [[ "$avail_kb" =~ ^[0-9]+$ ]] || return 0
+    local threshold="${KOX_INSTALL_MIN_FREE_KB:-2097152}"
+    [[ "$threshold" =~ ^[0-9]+$ ]] || threshold=2097152
+    (( avail_kb >= threshold ))
+}
+
 preflight() {
     step "Pre-flight checks"
 
@@ -678,6 +725,8 @@ preflight() {
     refuse_root
     [[ -n "$TARGET_HOME" && -d "$TARGET_HOME" ]] || die "Could not determine the home directory for $TARGET_USER."
     ok "Running as non-root user: $TARGET_USER"
+    require_repo_cwd
+    info "Distro: ${DISTRO_FAMILY:-unknown} (branch: ${DISTRO_BRANCH:-unknown})"
 
     command -v sudo >/dev/null 2>&1 || die "sudo is required but was not found."
     # Distro-aware package-manager preflight: Pika installs with apt-get (not
@@ -690,6 +739,13 @@ preflight() {
             warn "apt-cache not found; Pika package availability will be assumed and apt-get errors will surface at install time."
         command -v pikman >/dev/null 2>&1 ||
             info "pikman is not on PATH; apt-get will be used for both updates and installs."
+        # Fail early (before any mutation) if apt/dpkg is busy elsewhere.
+        if pika_dpkg_lock_held; then
+            die "The dpkg lock is held by another process. Wait for apt/pikman/dpkg to finish, then re-run the installer."
+        fi
+        if ! pika_free_space_ok; then
+            warn "Less than 2GB free on the $TARGET_HOME filesystem; the install may run out of space."
+        fi
     else
         command -v pacman >/dev/null 2>&1 || die "pacman is required but was not found."
     fi
@@ -705,7 +761,9 @@ preflight() {
     fi
     ok "sudo access confirmed"
 
-    if check_internet; then
+    if (( OFFLINE )); then
+        warn "--offline: skipping the internet check; network extras (font/theme downloads, source clones) will be skipped with warnings."
+    elif check_internet; then
         ok "Internet connection is active"
     else
         die "No internet connection detected. Connect to the network and run the installer again."
@@ -781,8 +839,14 @@ install_pika_nerd_font() {
     fi
 
     local font_dir="$TARGET_HOME/.local/share/fonts/JetBrainsMonoNerd"
+    if (( ${OFFLINE:-0} )); then
+        warn "--offline: skipping the JetBrainsMono Nerd Font download (fonts-jetbrains-mono above is the fallback face)."
+        FONT_PATH="apt"
+        return 0
+    fi
     if [[ -d "$font_dir" ]] && find "$font_dir" -maxdepth 1 -type f -name '*.ttf' -print -quit 2>/dev/null | grep -q .; then
         info "JetBrainsMono Nerd Font already present in $font_dir; skipping download."
+        FONT_PATH="present"
     else
         if ! mkdir -p -- "$font_dir"; then
             warn "Could not create $font_dir; the Nerd Font fallback was skipped."
@@ -823,6 +887,7 @@ install_pika_nerd_font() {
             return 0
         fi
         rm -f -- "$tmp"
+        FONT_PATH="download"
         ok "JetBrainsMono Nerd Font installed in $font_dir."
     fi
 
@@ -873,6 +938,12 @@ install_quickshell_pika() {
     done
     if (( ${#unresolvable[@]} > 0 )); then
         warn "Quickshell source build skipped: build dependencies not resolvable via apt: ${unresolvable[*]}. Continuing without Quickshell (KOX panels/lock will degrade)."
+        return 0
+    fi
+
+    if (( ${OFFLINE:-0} )); then
+        warn "--offline: skipping the Quickshell source build (clone needs network); continuing without Quickshell."
+        QUICKSHELL_PATH="skip"
         return 0
     fi
 
@@ -2886,6 +2957,7 @@ dry_run_main() { # $@ = original args (scans for --porcelain)
             fi
             refuse_root
             [[ -n "$TARGET_HOME" && -d "$TARGET_HOME" ]] || die "Could not determine the home directory for $TARGET_USER."
+            require_repo_cwd
             [[ -n "$INIT_SYSTEM" ]] || die "Platform detection did not run."
             validate_repo_completeness
         } >/dev/null
@@ -2900,8 +2972,10 @@ dry_run_main() { # $@ = original args (scans for --porcelain)
     refuse_root
     [[ -n "$TARGET_HOME" && -d "$TARGET_HOME" ]] || die "Could not determine the home directory for $TARGET_USER."
     ok "Running as non-root user: $TARGET_USER"
+    require_repo_cwd
     [[ -n "$INIT_SYSTEM" ]] || die "Platform detection did not run."
     ok "$PLATFORM_LABEL detected"
+    info "Distro: ${DISTRO_FAMILY:-unknown} (branch: ${DISTRO_BRANCH:-unknown})"
     validate_repo_completeness
     info "Deferred in dry-run (offline; never attempted): sudo authentication, internet check, package installation, service setup, system files, manifest writing."
     plan="$(dryrun_plan_lines)"
@@ -3108,7 +3182,11 @@ print_post_install_report() {
 
 main() {
     local _arg
-    for _arg in "$@"; do [[ "$_arg" == "--dry-run" ]] && DRY_RUN=1; done
+    for _arg in "$@"; do
+        [[ "$_arg" == "--dry-run" ]] && DRY_RUN=1
+        [[ "$_arg" == "--offline" ]] && OFFLINE=1
+    done
+    [[ "${KOX_OFFLINE:-}" == "1" ]] && OFFLINE=1
     detect_platform
     if (( DRY_RUN )); then
         local _porc=0
