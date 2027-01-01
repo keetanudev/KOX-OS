@@ -2985,6 +2985,51 @@ dryrun_plan_lines() {
     dryrun_tree_lines "$REPO_DIR/wallpapers" "Pictures/Wallpapers" wallpaper
 }
 
+# Phase 9 I4: package-stage plan lines for --dry-run. Every line is prefixed
+# [dry-run] and NOTHING here executes (no apt-get update, no apt-cache probe):
+# the real run performs availability filtering first. The legacy tree plan
+# (create/overwrite/skip lines) keeps its format for the manifest-identical
+# fixture contract; these lines are human-plan additions only.
+dry_package_plan_lines() {
+    if [[ "${DISTRO_FAMILY:-}" == pika ]]; then
+        printf '[dry-run] sudo apt-get update\n'
+        local -a debs=()
+        local seen=" "
+        local arch deb tier note tok
+        while IFS='|' read -r arch deb tier note || [[ -n "${arch:-}" ]]; do
+            case "${arch:-}" in
+                ''|'#'*) continue ;;
+            esac
+            case "$tier" in
+                core|optional) ;;
+                *) continue ;;
+            esac
+            if [[ -z "$deb" || "$deb" == "-" ]]; then
+                continue
+            fi
+            local -a toks=()
+            read -ra toks <<< "$deb"
+            for tok in "${toks[@]}"; do
+                case "$seen" in
+                    *" $tok "*) ;;
+                    *) debs+=("$tok"); seen+="$tok " ;;
+                esac
+            done
+        done < "$REPO_DIR/packages/pika.map"
+        printf '[dry-run] sudo apt-get install -y'
+        printf ' %s' "${debs[@]}"
+        printf '\n'
+        printf '[dry-run] quickshell decision tree (apt | source-build | skip)\n'
+        printf '[dry-run] adw-gtk acquisition (tarball | build | skip)\n'
+        printf '[dry-run] JetBrainsMono Nerd Font (apt fonts-jetbrains-mono + download)\n'
+    else
+        printf '[dry-run] sudo pacman -S --needed --noconfirm %s\n' "${PACKAGES[*]}"
+    fi
+    printf '[dry-run] backup existing configs (timestamped snapshot before deploy)\n'
+    printf '[dry-run] deploy dotfiles (tree plan below)\n'
+    printf '[dry-run] enable services (verify each unit exists first)\n'
+}
+
 dry_run_main() { # $@ = original args (scans for --porcelain)
     local porcelain=0 arg plan
     for arg in "$@"; do [[ "$arg" == "--porcelain" ]] && porcelain=1; done
@@ -3019,6 +3064,8 @@ dry_run_main() { # $@ = original args (scans for --porcelain)
     info "Distro: ${DISTRO_FAMILY:-unknown} (branch: ${DISTRO_BRANCH:-unknown})"
     validate_repo_completeness
     info "Deferred in dry-run (offline; never attempted): sudo authentication, internet check, package installation, service setup, system files, manifest writing."
+    info "Planned package/system commands:"
+    dry_package_plan_lines
     plan="$(dryrun_plan_lines)"
     info "Planned actions:"
     [[ -n "$plan" ]] && printf '%s\n' "$plan"
@@ -3307,6 +3354,7 @@ main() {
         [[ "$_arg" == "--offline" ]] && OFFLINE=1
     done
     [[ "${KOX_OFFLINE:-}" == "1" ]] && OFFLINE=1
+    [[ "${KOX_INSTALL_DRY_RUN:-}" == "1" ]] && DRY_RUN=1
     detect_platform
     if (( DRY_RUN )); then
         local _porc=0
