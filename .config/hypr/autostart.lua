@@ -72,7 +72,11 @@ hl.on("hyprland.start", function()
 
     -- Polkit authentication agent: required for password prompts from
     -- udisks (unlocking LUKS drives), NetworkManager, systemd, etc.
-    hl.exec_cmd("/usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1")
+    -- Phase 10 H2: on Pika/Debian the agent is hyprpolkitagent (sid
+    -- 0.2.0-1, /usr/libexec/hyprpolkitagent; policykit-1-gnome is not in
+    -- official sid). This exec_cmd swap is the minimal diff -- the package
+    -- also ships a systemd user service + dbus activation, unused here.
+    hl.exec_cmd("/usr/libexec/hyprpolkitagent")
 
     -- Wallpaper daemon
     hl.exec_cmd("hyprpaper")

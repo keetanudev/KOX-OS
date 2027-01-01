@@ -82,7 +82,7 @@ hl.window_rule({
 -- Authentication must be focused so the password can be entered immediately.
 hl.window_rule({
     name   = "float-polkit-authentication",
-    match  = { class = "^polkit-gnome-authentication-agent-1$" },
+    match  = { class = "^hyprpolkitagent$" },
     float  = true,
     center = true,
     size   = "480 280",
