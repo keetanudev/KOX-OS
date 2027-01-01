@@ -105,6 +105,8 @@ BACKUP_DIR=""
 PIKA_BACKUP_DIR=""
 DRY_RUN=0
 OFFLINE=0
+RESTORE_DIR=""
+RESTORE_LATEST=0
 DISTRO_BRANCH=""
 # Phase 9 I2 install journal (populated by setup_install_logging in real runs;
 # empty in dry-run/restore/sourced contexts).
@@ -1516,6 +1518,7 @@ backup_pika_existing_configs() {
     PIKA_BACKUP_DIR="$candidate"
 
     local backed_up=0
+    local -a recorded=()
     local entry name
     if [[ -d "$REPO_DIR/.config" ]]; then
         while IFS= read -r -d '' entry; do
@@ -1524,6 +1527,7 @@ backup_pika_existing_configs() {
                 mkdir -p -- "$candidate/.config"
                 if cp -a -- "$TARGET_HOME/.config/$name" "$candidate/.config/$name"; then
                     backed_up=1
+                    recorded+=(".config/$name")
                 else
                     warn "Could not snapshot ~/.config/$name into $candidate (continuing; whole-config backup still runs)."
                 fi
@@ -1538,6 +1542,7 @@ backup_pika_existing_configs() {
                 mkdir -p -- "$candidate/.local/bin"
                 if cp -a -- "$TARGET_HOME/.local/bin/$name" "$candidate/.local/bin/$name"; then
                     backed_up=1
+                    recorded+=(".local/bin/$name")
                 else
                     warn "Could not snapshot ~/.local/bin/$name into $candidate (continuing)."
                 fi
@@ -1548,12 +1553,19 @@ backup_pika_existing_configs() {
     if [[ -e "$PROFILE_FILE" || -L "$PROFILE_FILE" ]]; then
         if cp -a -- "$PROFILE_FILE" "$candidate/.bash_profile"; then
             backed_up=1
+            recorded+=(".bash_profile")
         else
             warn "Could not snapshot ~/.bash_profile into $candidate (continuing)."
         fi
     fi
 
     if (( backed_up )); then
+        # Recorded targets for --restore (I5): one $TARGET_HOME-relative path
+        # per line. Restore refuses anything not listed here or not under the
+        # allowlisted roots below.
+        if ! printf '%s\n' "${recorded[@]}" > "$candidate/RESTORE-MANIFEST.txt"; then
+            warn "Could not write $candidate/RESTORE-MANIFEST.txt; this snapshot will not be restorable via --restore."
+        fi
         ok "Pika configuration snapshot saved to $candidate (relative paths preserved)."
     else
         rmdir "$candidate" 2>/dev/null || true
@@ -1614,6 +1626,108 @@ backup_existing_configs() {
         BACKUP_DIR=""
         info "No existing configuration needed backing up."
     fi
+}
+
+# -----------------------------------------------------------------------------
+# Restore mode (Phase 9 I5): copy a pika snapshot back over $TARGET_HOME.
+# Only paths recorded in the snapshot's RESTORE-MANIFEST.txt AND under the
+# allowlisted roots (.config/, .local/bin/, .bash_profile) are touched;
+# absolute/traversal/foreign entries are refused. Documented limitation:
+# files newly introduced by KOX that are absent from the snapshot remain in
+# place but inert; restore removes no packages and disables no services.
+# -----------------------------------------------------------------------------
+restore_snapshot_dir() { # $1 = snapshot dir (with RESTORE-MANIFEST.txt)
+    local snap="${1:-}"
+    [[ -n "$snap" && -d "$snap" ]] || die "Restore snapshot not found: ${snap:-<empty>}"
+    local manifest="$snap/RESTORE-MANIFEST.txt"
+    [[ -r "$manifest" ]] ||
+        die "Not a KOX pika snapshot (missing RESTORE-MANIFEST.txt): $snap"
+
+    step "Restoring snapshot $snap"
+    local -a restored=() refused=() failed=()
+    local rel src dst
+    while IFS= read -r rel || [[ -n "${rel:-}" ]]; do
+        [[ -n "${rel:-}" ]] || continue
+        case "$rel" in
+            \#*) continue ;;
+        esac
+        case "$rel" in
+            /*|../*|*/../*|*/..|..|./*)
+                refused+=("$rel (unsafe path)")
+                continue
+                ;;
+        esac
+        case "$rel" in
+            .config/*|.local/bin/*|.bash_profile) ;;
+            *)
+                refused+=("$rel (outside recorded target roots)")
+                continue
+                ;;
+        esac
+        src="$snap/$rel"
+        dst="$TARGET_HOME/$rel"
+        if [[ ! -e "$src" && ! -L "$src" ]]; then
+            warn "Snapshot entry missing, skipping: $rel"
+            failed+=("$rel (missing in snapshot)")
+            continue
+        fi
+        local copy_ok=0
+        if [[ -d "$src" && ! -L "$src" ]]; then
+            if mkdir -p -- "$dst" && cp -a -- "$src/." "$dst/"; then
+                copy_ok=1
+            fi
+        else
+            if mkdir -p -- "$(dirname -- "$dst")" && cp -a -- "$src" "$dst"; then
+                copy_ok=1
+            fi
+        fi
+        if (( copy_ok )); then
+            restored+=("$rel")
+        else
+            warn "Could not restore: $rel"
+            failed+=("$rel (copy failed)")
+        fi
+    done < "$manifest"
+
+    printf '\nRestored %d entr(ies) from %s:\n' "${#restored[@]}" "$snap"
+    local item
+    for item in "${restored[@]}"; do
+        printf '  restored: %s\n' "$item"
+    done
+    if (( ${#refused[@]} > 0 )); then
+        printf 'Refused %d unsafe/out-of-scope entr(ies):\n' "${#refused[@]}" >&2
+        for item in "${refused[@]}"; do
+            printf '  refused: %s\n' "$item" >&2
+        done
+    fi
+    if (( ${#failed[@]} > 0 )); then
+        printf 'Failed to restore %d entr(ies):\n' "${#failed[@]}" >&2
+        for item in "${failed[@]}"; do
+            printf '  failed: %s\n' "$item" >&2
+        done
+    fi
+    printf '\nLimitation: files newly introduced by KOX that were not in this snapshot remain in place but inert (unreferenced after restore).\n'
+    printf 'Restore removes no packages and disables no services.\n'
+    if (( ${#refused[@]} > 0 || ${#failed[@]} > 0 )); then
+        return 1
+    fi
+    ok "Restore complete."
+    return 0
+}
+
+restore_latest_snapshot() {
+    local base="$TARGET_HOME/.config/kox-backups"
+    [[ -d "$base" ]] || die "No pika config snapshots found under $base"
+    local latest="" d
+    for d in "$base"/*/; do
+        [[ -d "$d" && -r "${d}RESTORE-MANIFEST.txt" ]] || continue
+        if [[ "$d" > "$latest" ]]; then
+            latest="$d"
+        fi
+    done
+    [[ -n "$latest" ]] || die "No restorable snapshot (with RESTORE-MANIFEST.txt) under $base"
+    info "Latest snapshot: $latest"
+    restore_snapshot_dir "${latest%/}"
 }
 
 # Deploy a directory tree atomically: stage a copy inside the destination
@@ -3348,14 +3462,33 @@ print_post_install_report() {
 }
 
 main() {
-    local _arg
+    local _arg _restore_next=0
     for _arg in "$@"; do
+        if (( _restore_next )); then
+            RESTORE_DIR="$_arg"
+            _restore_next=0
+            continue
+        fi
         [[ "$_arg" == "--dry-run" ]] && DRY_RUN=1
         [[ "$_arg" == "--offline" ]] && OFFLINE=1
+        [[ "$_arg" == "--restore" ]] && _restore_next=1
+        [[ "$_arg" == "--restore-latest" ]] && RESTORE_LATEST=1
     done
+    (( _restore_next )) && die "--restore requires a snapshot directory argument."
     [[ "${KOX_OFFLINE:-}" == "1" ]] && OFFLINE=1
     [[ "${KOX_INSTALL_DRY_RUN:-}" == "1" ]] && DRY_RUN=1
     detect_platform
+    if [[ -n "$RESTORE_DIR" || "$RESTORE_LATEST" == "1" ]]; then
+        print_banner
+        refuse_root
+        require_repo_cwd
+        if [[ "$RESTORE_LATEST" == "1" ]]; then
+            restore_latest_snapshot
+        else
+            restore_snapshot_dir "$RESTORE_DIR"
+        fi
+        return $?
+    fi
     if (( DRY_RUN )); then
         local _porc=0
         for _arg in "$@"; do [[ "$_arg" == "--porcelain" ]] && _porc=1; done
