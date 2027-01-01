@@ -1356,12 +1356,12 @@ install_packages_pika() {
         die "Package installation failed. Fix the apt error above, then run the installer again."
     fi
 
-    install_quickshell_pika
-    install_pika_nerd_font
-    install_pika_adw_gtk3_fallback
+    # Phase 9 I3: optional Pika extras (Quickshell decision tree, ADW
+    # acquisition, Nerd Font download) run in main's extras stage AFTER
+    # services, not here in the packages stage.
 
     # Same verification spirit as the Arch path, with apt advice. Quickshell
-    # is reported by its decision tree above, so it is not re-warned here.
+    # is reported by its decision tree in the extras stage, not re-warned here.
     local required
     local missing=()
     for required in foot nautilus firefox fuzzel waybar hyprland; do
@@ -1513,6 +1513,7 @@ backup_pika_existing_configs() {
         return 0
     fi
     chmod 700 "$candidate" 2>/dev/null || true
+    PIKA_BACKUP_DIR="$candidate"
 
     local backed_up=0
     local entry name
@@ -1556,6 +1557,7 @@ backup_pika_existing_configs() {
         ok "Pika configuration snapshot saved to $candidate (relative paths preserved)."
     else
         rmdir "$candidate" 2>/dev/null || true
+        PIKA_BACKUP_DIR=""
         info "No existing Pika configuration matched the deploy set; nothing to snapshot."
     fi
 }
@@ -3056,6 +3058,13 @@ setup_install_logging() {
         INSTALL_MANIFEST_FILE=""
         return 0
     fi
+    # Same-second re-runs must not overwrite an earlier log/manifest (I3):
+    # suffix the run id until both paths are free.
+    local base_id="$INSTALL_RUN_ID" n=1
+    while [[ -e "$state_dir/install-$INSTALL_RUN_ID.log" || -e "$state_dir/install-$INSTALL_RUN_ID.json" ]]; do
+        INSTALL_RUN_ID="${base_id}-${n}"
+        n=$((n + 1))
+    done
     INSTALL_LOG_FILE="$state_dir/install-$INSTALL_RUN_ID.log"
     INSTALL_MANIFEST_FILE="$state_dir/install-$INSTALL_RUN_ID.json"
     if ! : > "$INSTALL_LOG_FILE" 2>/dev/null; then
@@ -3316,7 +3325,6 @@ main() {
     deploy_wallpapers
     deploy_themes
     deploy_bar_styles
-    install_ndot_font
     make_scripts_executable
     migrate_legacy_kitty
     restore_user_choices
@@ -3325,6 +3333,15 @@ main() {
     setup_groups
     install_system_files
     install_plymouth
+    # Optional extras (I3 fixed order: gates -> availability -> packages ->
+    # backup -> dotfiles -> services -> extras -> summary). Pika-only
+    # acquisition paths live here; the Ndot lockscreen font is distro-neutral.
+    if [[ "$DISTRO_FAMILY" == pika ]]; then
+        install_quickshell_pika
+        install_pika_adw_gtk3_fallback
+        install_pika_nerd_font
+    fi
+    install_ndot_font
     verify_critical_services
     verify_deploy
     write_deploy_manifest
